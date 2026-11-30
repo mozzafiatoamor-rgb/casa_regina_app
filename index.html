@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-11-21f';
+    var APP_BUILD = '2026-11-30a';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -24420,7 +24420,17 @@
       h += '<label style="font-size:10px;color:var(--text2);display:block;margin-top:8px;">🔑 Código de acceso del grupo (uno para todo el grupo)</label>';
       h += '<input id="grpAccesoEdit" value="' + _wbEscC(_groupAcceso(groupId)) + '" placeholder="Ej. 2580" style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:7px 9px;font-size:13px;font-weight:700;color:var(--text);margin-top:2px;letter-spacing:1px;">';
       h += '<div style="font-size:10px;color:var(--text2);margin-top:3px;">Se guarda con «Guardar nombres» y se incluye en el PDF del encargado.</div>';
-      h += '<div style="font-size:12px;color:var(--text2);margin-top:6px;">' + formatDate(t.reservas[0].fechaEntrada) + ' → ' + formatDate(t.reservas[0].fechaSalida) + '</div>';
+      var _ge = String(t.reservas[0].fechaEntrada).substring(0, 10), _gs = String(t.reservas[0].fechaSalida).substring(0, 10);
+      h += '<label style="font-size:10px;color:var(--text2);display:block;margin-top:10px;">📅 Fechas del grupo (para alargar o ajustar la estancia)</label>';
+      h += '<div style="display:flex;gap:6px;align-items:flex-end;margin-top:2px;">';
+      h += '<div style="flex:1;min-width:0;"><div style="font-size:9px;color:var(--text2);">Entrada</div><input type="date" id="grpFechaEntrada" value="' + _ge + '" style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:6px;font-size:12px;color:var(--text);"></div>';
+      h += '<div style="flex:1;min-width:0;"><div style="font-size:9px;color:var(--text2);">Salida</div><input type="date" id="grpFechaSalida" value="' + _gs + '" style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:6px;font-size:12px;color:var(--text);"></div>';
+      h += '<button onclick="editarFechasGrupo(\'' + groupId + '\')" style="flex:0 0 auto;background:var(--blue);color:#fff;border:none;border-radius:6px;padding:8px 11px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">Actualizar</button>';
+      h += '</div>';
+      h += '<div style="font-size:9px;color:var(--text2);margin-top:3px;">Al cambiar la salida se recalculan noches y total de todas las habitaciones.</div>';
+      h += '<label style="font-size:10px;color:var(--text2);display:block;margin-top:10px;">🧾 Mensaje de facturación para el encargado (enlace o instrucciones)</label>';
+      h += '<textarea id="grpFactMsgEdit" placeholder="Pega aquí el mensaje o enlace de facturación para el encargado del grupo." style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:7px 9px;font-size:12px;color:var(--text);margin-top:2px;min-height:54px;resize:vertical;font-family:inherit;">' + _wbEsc(_groupFactMsg(groupId)) + '</textarea>';
+      h += '<div style="font-size:9px;color:var(--text2);margin-top:3px;">Se guarda con «Guardar nombres»; envíalo con el botón «Enviar facturación al encargado».</div>';
       h += '</div>';
       // Aviso: el encargado ya completó el pre-registro del grupo (marca [REGOK:fecha])
       var _regOk = '';
@@ -24511,6 +24521,7 @@
       acts += '</div>';
       acts += '<button class="form-button secondary" onclick="sendGroupCodesToRestaurant(\'' + groupId + '\')" style="width:100%;">☕ Avisar al restaurante (desayunos)</button>';
       acts += '<button class="form-button secondary" onclick="openGroupFacturaModal(\'' + groupId + '\')" style="width:100%;">🧾 Factura del grupo</button>';
+      if (_groupFactMsg(groupId)) acts += '<button class="form-button secondary" onclick="sendGroupFacturaMsg(\'' + groupId + '\')" style="width:100%;">🧾 Enviar facturación al encargado</button>';
       acts += '<button class="form-button secondary" onclick="cancelGroup(\'' + groupId + '\')" style="width:100%;border-color:var(--red);color:var(--red);">❌ Cancelar grupo</button>';
       document.getElementById('taskDetailActions').innerHTML = acts;
       openModal('taskDetailModal');
@@ -24663,6 +24674,81 @@
       var rs = _groupReservas(groupId);
       for (var i = 0; i < rs.length; i++) { var m = String(rs[i].notas || '').match(/\[ACCESO:([^\]]*)\]/); if (m && m[1]) return m[1]; }
       return '';
+    }
+    // Mensaje de facturación del grupo (para el encargado), guardado en base64 en las notas.
+    function _setFactGrpTag(notas, text) {
+      var n = String(notas || '').replace(/\s*\|\s*\[FACTGRP:[^\]]*\]/g, '').replace(/\[FACTGRP:[^\]]*\]\s*/g, '').trim();
+      var t = String(text || '').trim();
+      if (!t) return n;
+      var b64 = ''; try { b64 = btoa(unescape(encodeURIComponent(t))); } catch (e) { b64 = ''; }
+      if (!b64) return n;
+      return n + (n ? ' ' : '') + '[FACTGRP:' + b64 + ']';
+    }
+    function _groupFactMsg(groupId) {
+      var rs = _groupReservas(groupId);
+      for (var i = 0; i < rs.length; i++) {
+        var m = String(rs[i].notas || '').match(/\[FACTGRP:([^\]]*)\]/);
+        if (m && m[1]) { try { return decodeURIComponent(escape(atob(m[1]))); } catch (e) { try { return atob(m[1]); } catch (e2) { return ''; } } }
+      }
+      return '';
+    }
+    function sendGroupFacturaMsg(groupId) {
+      var txt = _groupFactMsg(groupId);
+      if (!txt) { toast('Primero escribe el mensaje de facturación y toca «Guardar nombres».', true); return; }
+      var hi = getHotelInfo();
+      var titular = _groupTitular(groupId);
+      var rs = _groupReservas(groupId);
+      var tel = ''; for (var i = 0; i < rs.length; i++) { if (rs[i].telefono) { tel = rs[i].telefono; break; } }
+      var phone = String(tel).replace(/\D/g, ''); if (phone.length === 10) phone = '52' + phone;
+      var msg = '*' + (hi.nombre || HOTEL_NAME) + '*\n\nEstimado(a) ' + _firstName(titular) + ':\n\nLe compartimos la información para la facturación del grupo:\n\n' + txt + '\n\nQuedamos a sus órdenes para cualquier duda.\n\nCon aprecio,\n' + (hi.nombre || HOTEL_NAME);
+      window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), '_blank');
+    }
+    // Editar/alargar las fechas de TODO el grupo: recalcula noches y total de cada habitación.
+    async function editarFechasGrupo(groupId) {
+      var rs = _groupReservas(groupId).filter(function (r) { return !/cancel/i.test(String(r.estado || '')); });
+      if (!rs.length) { toast('Grupo no encontrado', true); return; }
+      var inE = document.getElementById('grpFechaEntrada'), inS = document.getElementById('grpFechaSalida');
+      var ne = inE ? inE.value : '', ns = inS ? inS.value : '';
+      if (!ne || !ns) { toast('Indica entrada y salida', true); return; }
+      if (ns <= ne) { toast('La salida debe ser después de la entrada', true); return; }
+      var nights = Math.max(daysUntil(ne, ns), 1);
+      var blocked = [];
+      rs.forEach(function (r) {
+        var ov = false; try { ov = hasOverlap(r.habitacionNum, ne, ns, r.id); } catch (e) {}
+        if (ov) blocked.push('Hab. ' + r.habitacionNum);
+      });
+      if (blocked.length) { toast('Ocupadas en esas fechas: ' + blocked.join(', ') + '. Ajusta las fechas o cambia de habitación.', true); return; }
+      var plan = rs.map(function (r) {
+        var tarifa = parseFloat(r.tarifa) || 0;
+        var subtotal = tarifa * nights;
+        var v = (typeof parseIVAData === 'function') ? parseIVAData(r.notas) : null;
+        var tb = _taxBreak(subtotal, !!v);
+        return { res: r, subtotal: subtotal, total: tb.total, iva: tb.iva, ish: tb.ish, facData: v };
+      });
+      var oldTotal = rs.reduce(function (s, r) { return s + (parseFloat(r.tarifaTotal) || 0); }, 0);
+      var newTotal = plan.reduce(function (s, p) { return s + p.total; }, 0);
+      if (!confirm('Nuevas fechas del grupo:\n' + formatDate(ne) + ' → ' + formatDate(ns) + ' (' + nights + ' noche(s))\n\nTotal del grupo: $' + _fmt(oldTotal) + ' → $' + _fmt(newTotal) + '\n\n¿Actualizar todas las habitaciones?')) return;
+      await busy(async function () {
+        var ops = [], n = now();
+        plan.forEach(function (p) {
+          var r = p.res, notas = String(r.notas || '');
+          if (p.facData) {
+            var nf = Object.assign({}, p.facData, { subtotal: p.subtotal, iva: p.iva, ish: p.ish });
+            notas = notas.replace(/\[IVA:[^\]]*\]/, '[IVA:' + JSON.stringify(nf) + ']');
+          }
+          ops.push({ type: 'updateById', sheet: '📋 Reservas', id: r.id, values: [r.id, r.habitacionNum, r.huesped, r.telefono, r.email, ne, ns, r.adultos, r.niños, r.tarifa, p.total, r.estado, notas, r.creadoPor, r.fechaCreacion] });
+          p._notas = notas;
+        });
+        ops.push({ type: 'append', sheet: '📜 Bitácora', values: [normDate(new Date()), n.split(' ')[1], (S.user && S.user.usuario) || '', 'Fechas de grupo actualizadas', _groupTitular(groupId) + ': ' + formatDate(ne) + ' → ' + formatDate(ns) + ' (' + nights + ' noche(s))', 'info'] });
+        await sheets.multi(ops);
+        plan.forEach(function (p) {
+          var ri = S.reservas.findIndex(function (x) { return x.id === p.res.id; });
+          if (ri !== -1) { S.reservas[ri].fechaEntrada = ne; S.reservas[ri].fechaSalida = ns; S.reservas[ri].tarifaTotal = p.total; S.reservas[ri].notas = p._notas; }
+        });
+        toast('📅 Fechas del grupo actualizadas (' + nights + ' noche(s))');
+        render();
+        setTimeout(function () { openGroupSummary(groupId); }, 300);
+      }, 'Actualizando fechas del grupo...');
     }
     // Código del candado de una habitación: el número del cuarto repetido a 4 dígitos (Hab 7 → 7777).
     function _lockCode(num) {
@@ -24900,12 +24986,14 @@
       if (!titular) titular = _groupTitular(groupId);
       var accEl = document.getElementById('grpAccesoEdit');
       var acceso = accEl ? accEl.value.trim() : _groupAcceso(groupId);
+      var factEl = document.getElementById('grpFactMsgEdit');
+      var factMsg = factEl ? factEl.value.trim() : _groupFactMsg(groupId);
       var ops = [], changes = [];
       rs.forEach(function (r) {
         var inp = document.getElementById('grpGuest_' + r.id);
         var nuevo = inp ? inp.value.trim() : r.huesped;
         if (!nuevo) nuevo = r.huesped;
-        var newNotas = _setAccesoTag(_setTitularTag(r.notas, titular), acceso);
+        var newNotas = _setFactGrpTag(_setAccesoTag(_setTitularTag(r.notas, titular), acceso), factMsg);
         if (nuevo === r.huesped && newNotas === String(r.notas || '')) return; // sin cambios
         var merged = Object.assign({}, r, { huesped: nuevo, notas: newNotas });
         ops.push({ type: 'updateById', sheet: '📋 Reservas', id: r.id, values: _reservaRow(merged) });
