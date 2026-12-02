@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-11-30a';
+    var APP_BUILD = '2026-12-02a';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -10069,6 +10069,27 @@
       calcCotizacion();
     }
 
+    // Descripción explicativa del tipo de habitación para cotizaciones, PDFs y textos.
+    // Si el tipo no está en el mapa, se usa el nombre tal cual.
+    var _TIPO_HAB_DESC = {
+      'doble matrimonial': 'Habitación doble con dos camas matrimoniales',
+      'doble twin': 'Habitación doble con dos camas individuales',
+      'doble': 'Habitación doble',
+      'queen size': 'Habitación con una cama Queen Size',
+      'queen': 'Habitación con una cama Queen Size',
+      'king size': 'Habitación con una cama King Size',
+      'king': 'Habitación con una cama King Size',
+      'matrimonial': 'Habitación con una cama matrimonial',
+      'sencilla': 'Habitación sencilla con una cama individual',
+      'individual': 'Habitación sencilla con una cama individual',
+      'suite': 'Suite'
+    };
+    function _tipoHabDesc(tipo) {
+      var t = String(tipo || '').trim();
+      if (!t) return t;
+      return _TIPO_HAB_DESC[t.toLowerCase()] || t;
+    }
+
     function calcCotizacion() {
       var checkin = document.getElementById('cotCheckin').value;
       var checkout = document.getElementById('cotCheckout').value;
@@ -10173,7 +10194,7 @@
       // Room lines detail
       p += '<div style="border-top:1px solid var(--surface3);padding-top:10px;font-size:13px;">';
       roomLines.forEach(function(rl) {
-        var label = rl.tipo + (rl.numero ? ' (Hab. ' + rl.numero + ')' : '') + ' × ' + rl.cantidad + ' hab. × ' + nights + ' noches ($' + _fmt(rl.tarifa) + '/noche)';
+        var label = _tipoHabDesc(rl.tipo) + (rl.numero ? ' (Hab. ' + rl.numero + ')' : '') + ' × ' + rl.cantidad + ' hab. × ' + nights + ' noches ($' + _fmt(rl.tarifa) + '/noche)';
         p += '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>' + label + '</span><span>$' + _fmt(rl.subtotalHab) + '</span></div>';
         if (rl.personasExtra > 0 && peRate > 0) {
           p += '<div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px;color:var(--text2);padding-left:12px;"><span>↳ Pers. extra: ' + rl.personasExtra + '/hab. × ' + rl.cantidad + ' × $' + _fmt(peRate) + ' × ' + nights + 'n</span><span>$' + _fmt(rl.subtotalPE) + '</span></div>';
@@ -10399,16 +10420,20 @@
 
       var pricingRow = 0;
       function addPricingRow(label, amount, indent) {
-        if (pricingRow % 2 === 0) { doc.setFillColor(250, 250, 252); doc.rect(marginX, y, contentW, 7, 'F'); }
         doc.setFont('helvetica', 'normal'); doc.setFontSize(indent ? 8 : 9);
+        var lh = indent ? 4 : 4.6;
+        var maxLabelW = contentW - 12 - 34; // deja espacio para el importe a la derecha
+        var lines = doc.splitTextToSize((indent ? '   ↳ ' : '') + String(label), maxLabelW);
+        var rowH = Math.max(7, lines.length * lh + 2.6);
+        if (pricingRow % 2 === 0) { doc.setFillColor(250, 250, 252); doc.rect(marginX, y, contentW, rowH, 'F'); }
         doc.setTextColor(indent ? 120 : 80, indent ? 120 : 80, indent ? 120 : 80);
-        doc.text((indent ? '   ↳ ' : '') + label, marginX + 6, y + 5);
+        lines.forEach(function (ln, i) { doc.text(ln, marginX + 6, y + 5 + i * lh); });
         doc.setTextColor(55, 71, 79); doc.text('$' + _fmt(amount), pageW - marginX - 6, y + 5, { align: 'right' });
-        y += 7; pricingRow++;
+        y += rowH; pricingRow++;
       }
 
       d.roomLines.forEach(function(rl) {
-        var lbl = rl.tipo + (rl.numero ? ' (Hab. ' + rl.numero + ')' : '') + ' × ' + rl.cantidad + ' hab. × ' + d.nights + ' noche' + (d.nights > 1 ? 's' : '') + ' ($' + _fmt(rl.tarifa) + '/noche)';
+        var lbl = _tipoHabDesc(rl.tipo) + (rl.numero ? ' (Hab. ' + rl.numero + ')' : '') + ' × ' + rl.cantidad + ' hab. × ' + d.nights + ' noche' + (d.nights > 1 ? 's' : '') + ' ($' + _fmt(rl.tarifa) + '/noche)';
         addPricingRow(lbl, rl.subtotalHab, false);
         if (rl.personasExtra > 0 && d.peRate > 0) {
           addPricingRow('Pers. extra: ' + rl.personasExtra + '/hab. × ' + rl.cantidad + ' hab. × $' + _fmt(d.peRate) + ' × ' + d.nights + 'n', rl.subtotalPE, true);
@@ -10590,7 +10615,7 @@
         msg += '🌙 ' + d.nights + ' noche' + (d.nights > 1 ? 's' : '') + '\n\n';
         msg += '🛏️ *Habitaciones:*\n';
         d.roomLines.forEach(function(rl) {
-          msg += '• ' + rl.tipo + ' × ' + rl.cantidad + ' — $' + _fmt(rl.tarifa) + '/noche = $' + _fmt(rl.subtotalHab) + '\n';
+          msg += '• ' + _tipoHabDesc(rl.tipo) + ' × ' + rl.cantidad + ' — $' + _fmt(rl.tarifa) + '/noche = $' + _fmt(rl.subtotalHab) + '\n';
           if (rl.personasExtra > 0 && d.peRate > 0) {
             msg += '  _+ ' + rl.personasExtra + ' pers. extra/hab. = $' + _fmt(rl.subtotalPE) + '_\n';
           }
