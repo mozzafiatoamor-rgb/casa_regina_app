@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-02a';
+    var APP_BUILD = '2026-12-02b';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -9838,6 +9838,7 @@
             adultos: cot.adultos, ninos: cot.ninos,
             conIVA: cot.opciones.conIVA || false,
             mostrarHorarios: cot.opciones.mostrarHorarios || false,
+            incluyePagos: cot.opciones.incluyePagos !== false,
             incluyeDesayuno: cot.opciones.incluyeDesayuno || false,
             notas: cot.opciones.notas || ''
           };
@@ -10049,6 +10050,12 @@
       h += '<div><div style="font-size:13px;font-weight:600;">Mostrar horarios check-in / check-out</div><div style="font-size:11px;color:var(--text2);">' + formatHoraDisplay(hi.checkin_hora) + ' / ' + formatHoraDisplay(hi.checkout_hora) + '</div></div>';
       h += '</label></div>';
 
+      h += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface3);border-radius:var(--radius);">';
+      h += '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;">';
+      h += '<input type="checkbox" id="cotPagos" onchange="calcCotizacion()" ' + ((!_cotizacionData || _cotizacionData.incluyePagos !== false) ? 'checked' : '') + ' style="accent-color:var(--accent);width:18px;height:18px;" />';
+      h += '<div><div style="font-size:13px;font-weight:600;">Incluir formas de pago</div><div style="font-size:11px;color:var(--text2);">Tarjeta débito/crédito y transferencia (con y sin factura)</div></div>';
+      h += '</label></div>';
+
       if (promoActive && promo.precioPorPersona > 0) {
         h += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface3);border-radius:var(--radius);">';
         h += '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;">';
@@ -10090,6 +10097,20 @@
       return _TIPO_HAB_DESC[t.toLowerCase()] || t;
     }
 
+    // Cuentas de pago (de la guía del huésped), clasificadas por con/sin factura.
+    function _cotPagosList() {
+      var g = (typeof getGuestGuide === 'function') ? getGuestGuide() : {};
+      var cuentas = Array.isArray(g.pagos) ? g.pagos : [];
+      return cuentas.filter(function (c) { return c && (c.clabe || c.cuenta); }).map(function (c) {
+        var t = String(c.titulo || '').toLowerCase();
+        var tipo = /sin\s*factura/.test(t) ? 'sin' : (/factura/.test(t) ? 'con' : '');
+        return { titulo: c.titulo || 'Transferencia', banco: c.banco || '', clabe: c.clabe || '', cuenta: c.cuenta || '', tipo: tipo };
+      });
+    }
+    function _cotPagosLabel(q) {
+      return q.tipo === 'con' ? 'Para pagos CON factura' : (q.tipo === 'sin' ? 'Para pagos SIN factura' : (q.titulo || 'Transferencia'));
+    }
+
     function calcCotizacion() {
       var checkin = document.getElementById('cotCheckin').value;
       var checkout = document.getElementById('cotCheckout').value;
@@ -10115,6 +10136,7 @@
       if (adDisplay) adDisplay.textContent = adultos + ' persona' + (adultos !== 1 ? 's' : '');
       var conIVA = document.getElementById('cotIVA').checked;
       var mostrarHorarios = document.getElementById('cotHorarios').checked;
+      var incluyePagos = document.getElementById('cotPagos') ? document.getElementById('cotPagos').checked : true;
       var desayunoEl = document.getElementById('cotDesayuno');
       var incluyeDesayuno = desayunoEl ? desayunoEl.checked : false;
 
@@ -10173,6 +10195,7 @@
         subtotal: subtotal, conIVA: conIVA, iva: iva, ish: ish, total: total,
         anticipo_pct: anticipo_pct, anticipoMonto: anticipoMonto,
         mostrarHorarios: mostrarHorarios,
+        incluyePagos: incluyePagos,
         incluyeDesayuno: incluyeDesayuno,
         bfPartner: promo.partner, bfDescripcion: promo.descripcion || '', bfPrecio: bfPrecio, bfAhorroTotal: bfAhorroTotal,
         notas: (document.getElementById('cotNotas').value || '').trim()
@@ -10272,6 +10295,28 @@
       p += '<div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;font-size:12px;"><span>👶</span><div><span style="font-weight:700;">Menores:</span> Niños menores de ' + _menoresLim + ' años sin costo compartiendo cama con padres (máx. 1 por hab.). A partir de ' + (_menoresLim + 1) + ' años se considera adulto y aplica cargo de persona extra.</div></div>';
       p += '<div style="display:flex;align-items:flex-start;gap:8px;font-size:12px;"><span>🚪</span><div><span style="font-weight:700;">Capacidad máxima:</span> ' + _ocupSummary + '. Se puede requerir habitación adicional si se supera.</div></div>';
       p += '</div>';
+
+      // Formas de pago
+      if (incluyePagos) {
+        var _pgList = _cotPagosList();
+        p += '<div style="margin-top:10px;background:linear-gradient(135deg,rgba(107,138,74,0.08),rgba(107,138,74,0.02));border:1px solid rgba(107,138,74,0.28);border-radius:var(--radius);padding:14px;">';
+        p += '<div style="font-weight:800;font-size:13px;color:var(--text);margin-bottom:8px;">💳 Formas de Pago</div>';
+        p += '<div style="font-size:12px;margin-bottom:10px;">Aceptamos <b>tarjeta de débito y crédito</b> en recepción, y <b>transferencia o depósito</b> a las siguientes cuentas:</div>';
+        if (!_pgList.length) {
+          p += '<div style="font-size:11px;color:var(--text2);">Configura tus cuentas en Ajustes → Guía del Huésped → Pagos.</div>';
+        } else {
+          _pgList.forEach(function (q) {
+            p += '<div style="background:var(--surface2);border-radius:8px;padding:9px 11px;margin-bottom:6px;border-left:3px solid var(--accent);">';
+            p += '<div style="font-weight:700;font-size:12px;color:var(--accent);margin-bottom:3px;">' + _cotPagosLabel(q) + '</div>';
+            if (q.banco) p += '<div style="font-size:12px;">Banco: <b>' + q.banco + '</b></div>';
+            if (q.clabe) p += '<div style="font-size:12px;">CLABE: <b style="font-family:Space Mono,monospace;">' + q.clabe + '</b></div>';
+            if (q.cuenta) p += '<div style="font-size:12px;">Cuenta: <b style="font-family:Space Mono,monospace;">' + q.cuenta + '</b></div>';
+            p += '</div>';
+          });
+          p += '<div style="font-size:11px;color:var(--text2);margin-top:4px;">Al realizar su transferencia, le agradeceremos enviarnos el comprobante para confirmar su reservación.</div>';
+        }
+        p += '</div>';
+      }
 
       // Terms & conditions (full, collapsible)
       var cotTerms = getTerms();
@@ -10571,6 +10616,33 @@
       });
       y += occBoxH + 4;
 
+      // === FORMAS DE PAGO (olive-tinted box) ===
+      if (d.incluyePagos !== false) {
+        var _pgPdf = _cotPagosList();
+        var pagoItems = ['Aceptamos pago con tarjeta de débito y crédito en recepción, y transferencia o depósito a las siguientes cuentas:'];
+        _pgPdf.forEach(function (q) {
+          var parts = [];
+          if (q.banco) parts.push('Banco ' + q.banco);
+          if (q.clabe) parts.push('CLABE ' + q.clabe);
+          if (q.cuenta) parts.push('Cuenta ' + q.cuenta);
+          pagoItems.push(_cotPagosLabel(q) + ': ' + parts.join(' · '));
+        });
+        if (_pgPdf.length) pagoItems.push('Al realizar su transferencia, le agradeceremos enviarnos el comprobante para confirmar su reservación.');
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+        var pagoLinesSizes = pagoItems.map(function (item, i) { return doc.splitTextToSize((i === 0 ? '' : '• ') + item, contentW - 16); });
+        var pagoBoxH = 10;
+        pagoLinesSizes.forEach(function (ls) { pagoBoxH += ls.length * 3.5 + 2; });
+        if (y + pagoBoxH > 270) { doc.addPage(); y = 20; }
+        doc.setFillColor(240, 244, 233); doc.roundedRect(marginX, y, contentW, pagoBoxH, 2, 2, 'F');
+        doc.setDrawColor(107, 138, 74); doc.setLineWidth(0.3); doc.roundedRect(marginX, y, contentW, pagoBoxH, 2, 2, 'S');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(85, 112, 58);
+        doc.text('FORMAS DE PAGO', marginX + 6, y + 7);
+        var pagoY = y + 12;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(60, 60, 60);
+        pagoLinesSizes.forEach(function (ls) { doc.text(ls, marginX + 8, pagoY); pagoY += ls.length * 3.5 + 2; });
+        y += pagoBoxH + 4;
+      }
+
       // === TÉRMINOS Y CONDICIONES GENERALES ===
       if (y + 10 > 270) { doc.addPage(); y = 20; }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(55, 71, 79);
@@ -10663,6 +10735,19 @@
         }
         msg += '👶 _Menores de ' + _waMenoresLim + ' años: sin costo compartiendo cama (máx. 1 por hab.). Desde ' + (_waMenoresLim + 1) + ' años = adulto._\n';
         msg += '🚪 _Capacidad máxima: ' + _waOcupRules.map(function(r) { return r.tipo + ' ' + r.maxPersonas + ' pers.'; }).join(' · ') + '_\n';
+        // Formas de pago
+        if (d.incluyePagos !== false) {
+          var _waPg = _cotPagosList();
+          msg += '\n💳 *FORMAS DE PAGO*\n\n';
+          msg += 'Aceptamos *tarjeta de débito y crédito* en recepción, y *transferencia o depósito*:\n';
+          _waPg.forEach(function (q) {
+            msg += '\n*' + _cotPagosLabel(q) + '*\n';
+            if (q.banco) msg += 'Banco: ' + q.banco + '\n';
+            if (q.clabe) msg += 'CLABE: ' + q.clabe + '\n';
+            if (q.cuenta) msg += 'Cuenta: ' + q.cuenta + '\n';
+          });
+          if (_waPg.length) msg += '\n_Al realizar tu transferencia, envíanos el comprobante para confirmar la reservación._\n';
+        }
         msg += '\n📌 _Vigencia: 7 días. Sujeto a disponibilidad._\n';
         msg += '_Términos completos en el PDF adjunto._\n';
         msg += '\n¿Deseas reservar? ¡Con gusto te ayudamos! 😊\n\n_' + hi.nombre + '_ 🌿';
@@ -10687,7 +10772,7 @@
         return { tipo: rm.tipo, cantidad: rm.cantidad, tarifa: rm.tarifa, huespedesPorHab: rm.huespedesPorHab || 2, personasExtra: rm.personasExtra || 0, numero: rm.numero || '' };
       }));
       var opcionesJSON = JSON.stringify({
-        conIVA: d.conIVA, mostrarHorarios: d.mostrarHorarios,
+        conIVA: d.conIVA, mostrarHorarios: d.mostrarHorarios, incluyePagos: d.incluyePagos !== false,
         incluyeDesayuno: d.incluyeDesayuno, notas: d.notas || '',
         peRate: d.peRate, bfPartner: d.bfPartner, bfPrecio: d.bfPrecio, bfAhorroTotal: d.bfAhorroTotal
       });
@@ -10744,6 +10829,7 @@
         adultos: cot.adultos, ninos: cot.ninos,
         conIVA: cot.opciones.conIVA || false,
         mostrarHorarios: cot.opciones.mostrarHorarios || false,
+        incluyePagos: cot.opciones.incluyePagos !== false,
         incluyeDesayuno: cot.opciones.incluyeDesayuno || false,
         notas: cot.opciones.notas || ''
       };
@@ -10784,6 +10870,7 @@
         subtotal: subtotal, conIVA: conIVA, iva: iva, ish: ish, total: total,
         anticipo_pct: anticipo_pct, anticipoMonto: anticipo_pct > 0 ? Math.round(total * getAnticipoFraction() * 100) / 100 : 0,
         mostrarHorarios: cot.opciones.mostrarHorarios || false,
+        incluyePagos: cot.opciones.incluyePagos !== false,
         incluyeDesayuno: cot.opciones.incluyeDesayuno || false,
         bfPartner: promo.partner, bfDescripcion: promo.descripcion || '', bfPrecio: bfPrecio, bfAhorroTotal: bfAhorroTotal,
         notas: cot.opciones.notas || ''
