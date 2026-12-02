@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-02c';
+    var APP_BUILD = '2026-12-02d';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -10244,7 +10244,7 @@
         p += '<div style="font-size:15px;font-weight:800;color:#2e7d32;margin-bottom:2px;">🍳 DESAYUNO INCLUIDO</div>';
         p += '<div style="font-size:12px;color:var(--text2);margin-bottom:4px;">' + promo.partner + '</div>';
         if (promo.descripcion) {
-          p += '<div style="font-size:12px;color:var(--text1);margin-bottom:10px;padding:8px 10px;background:rgba(255,255,255,0.5);border-radius:6px;border-left:3px solid #2e7d32;line-height:1.4;">🍽️ ' + promo.descripcion + '</div>';
+          p += '<div style="font-size:12.5px;color:var(--text1);margin-bottom:12px;padding:12px 14px;background:rgba(255,255,255,0.5);border-radius:6px;border-left:3px solid #2e7d32;line-height:1.7;letter-spacing:0.1px;">🍽️ ' + promo.descripcion + '</div>';
         }
         // Value comparison
         p += '<div style="background:rgba(255,255,255,0.6);border-radius:8px;padding:10px;margin-bottom:8px;">';
@@ -10515,11 +10515,11 @@
         var bfDescLines = [];
         var bfDescH = 0;
         if (d.bfDescripcion) {
-          doc.setFont('helvetica', 'italic'); doc.setFontSize(8);
-          bfDescLines = doc.splitTextToSize(d.bfDescripcion, contentW - 16);
-          bfDescH = bfDescLines.length * 3.5 + 4;
+          doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5);
+          bfDescLines = doc.splitTextToSize(d.bfDescripcion, contentW - 18);
+          bfDescH = bfDescLines.length * 4.8 + 6;
         }
-        var bfH = 28 + bfDescH + bfLines.length * 5;
+        var bfH = 30 + bfDescH + bfLines.length * 5;
         if (y + bfH > 270) { doc.addPage(); y = 20; }
         // Green background box
         doc.setFillColor(232, 245, 233); doc.roundedRect(marginX, y, contentW, bfH, 3, 3, 'F');
@@ -10531,10 +10531,10 @@
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 100, 100);
         doc.text(d.bfPartner, marginX + 6, y + 12);
         // Description
-        var bfY = y + 18;
+        var bfY = y + 19;
         if (bfDescLines.length > 0) {
-          doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(46, 100, 50);
-          doc.text(bfDescLines, marginX + 8, bfY);
+          doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(46, 100, 50);
+          bfDescLines.forEach(function(ln, i) { doc.text(ln, marginX + 8, bfY + 3 + i * 4.8); });
           bfY += bfDescH;
         }
         // Detail lines with strikethrough value
