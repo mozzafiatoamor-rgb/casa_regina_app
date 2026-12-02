@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-02b';
+    var APP_BUILD = '2026-12-02c';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -6283,7 +6283,8 @@
         h += '<button onclick="wbCfgDelPago(' + i + ')" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;">✕</button></div>';
         h += '<div style="display:flex;gap:6px;margin-bottom:6px;"><input type="text" value="' + _wbEsc(c.banco || '') + '" placeholder="Banco" onchange="wbCfgSetPago(' + i + ',\'banco\',this.value)" style="width:110px;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:6px 8px;font-size:12px;color:var(--text);" />';
         h += '<input type="text" value="' + _wbEsc(c.clabe || '') + '" placeholder="CLABE (18 dígitos)" onchange="wbCfgSetPago(' + i + ',\'clabe\',this.value)" style="flex:1;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:6px 8px;font-size:12px;color:var(--text);font-family:Space Mono,monospace;" /></div>';
-        h += '<input type="text" value="' + _wbEsc(c.cuenta || '') + '" placeholder="Número de cuenta" onchange="wbCfgSetPago(' + i + ',\'cuenta\',this.value)" style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:6px 8px;font-size:12px;color:var(--text);font-family:Space Mono,monospace;" />';
+        h += '<input type="text" value="' + _wbEsc(c.cuenta || '') + '" placeholder="Número de cuenta" onchange="wbCfgSetPago(' + i + ',\'cuenta\',this.value)" style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:6px 8px;font-size:12px;color:var(--text);font-family:Space Mono,monospace;margin-bottom:6px;" />';
+        h += '<input type="text" value="' + _wbEsc(c.titular || '') + '" placeholder="Titular de la cuenta (a nombre de quién)" onchange="wbCfgSetPago(' + i + ',\'titular\',this.value)" style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--surface3);border-radius:6px;padding:6px 8px;font-size:12px;color:var(--text);" />';
         h += '</div>';
       });
       h += '<button class="form-button secondary" onclick="wbCfgAddPago()" style="width:100%;padding:8px;font-size:12px;">+ Agregar cuenta</button></div>';
@@ -6296,7 +6297,7 @@
     function wbCfgAddPago() {
       var g = getGuestGuide();
       if (!Array.isArray(g.pagos)) g.pagos = [];
-      g.pagos.push({ titulo: '', banco: '', clabe: '', cuenta: '' });
+      g.pagos.push({ titulo: '', banco: '', clabe: '', cuenta: '', titular: '' });
       saveGuestGuideLocal(g);
       renderGuiaConfig();
     }
@@ -10104,7 +10105,7 @@
       return cuentas.filter(function (c) { return c && (c.clabe || c.cuenta); }).map(function (c) {
         var t = String(c.titulo || '').toLowerCase();
         var tipo = /sin\s*factura/.test(t) ? 'sin' : (/factura/.test(t) ? 'con' : '');
-        return { titulo: c.titulo || 'Transferencia', banco: c.banco || '', clabe: c.clabe || '', cuenta: c.cuenta || '', tipo: tipo };
+        return { titulo: c.titulo || 'Transferencia', banco: c.banco || '', clabe: c.clabe || '', cuenta: c.cuenta || '', titular: c.titular || '', tipo: tipo };
       });
     }
     function _cotPagosLabel(q) {
@@ -10308,6 +10309,7 @@
           _pgList.forEach(function (q) {
             p += '<div style="background:var(--surface2);border-radius:8px;padding:9px 11px;margin-bottom:6px;border-left:3px solid var(--accent);">';
             p += '<div style="font-weight:700;font-size:12px;color:var(--accent);margin-bottom:3px;">' + _cotPagosLabel(q) + '</div>';
+            if (q.titular) p += '<div style="font-size:12px;">Titular: <b>' + _wbEsc(q.titular) + '</b></div>';
             if (q.banco) p += '<div style="font-size:12px;">Banco: <b>' + q.banco + '</b></div>';
             if (q.clabe) p += '<div style="font-size:12px;">CLABE: <b style="font-family:Space Mono,monospace;">' + q.clabe + '</b></div>';
             if (q.cuenta) p += '<div style="font-size:12px;">Cuenta: <b style="font-family:Space Mono,monospace;">' + q.cuenta + '</b></div>';
@@ -10622,6 +10624,7 @@
         var pagoItems = ['Aceptamos pago con tarjeta de débito y crédito en recepción, y transferencia o depósito a las siguientes cuentas:'];
         _pgPdf.forEach(function (q) {
           var parts = [];
+          if (q.titular) parts.push('Titular ' + q.titular);
           if (q.banco) parts.push('Banco ' + q.banco);
           if (q.clabe) parts.push('CLABE ' + q.clabe);
           if (q.cuenta) parts.push('Cuenta ' + q.cuenta);
@@ -10742,6 +10745,7 @@
           msg += 'Aceptamos *tarjeta de débito y crédito* en recepción, y *transferencia o depósito*:\n';
           _waPg.forEach(function (q) {
             msg += '\n*' + _cotPagosLabel(q) + '*\n';
+            if (q.titular) msg += 'Titular: ' + q.titular + '\n';
             if (q.banco) msg += 'Banco: ' + q.banco + '\n';
             if (q.clabe) msg += 'CLABE: ' + q.clabe + '\n';
             if (q.cuenta) msg += 'Cuenta: ' + q.cuenta + '\n';
