@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-11a';
+    var APP_BUILD = '2026-12-11b';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -17080,7 +17080,9 @@
       var totalPaid = payments.reduce((s, c) => s + c.monto, 0);
       var balance = _snapBal(res.tarifaTotal - totalPaid);
 
-      if (balance <= 0) {
+      var _pmAdmin = S.user && S.user.rol === 'admin';
+      // El admin puede abrir el panel aunque la reserva ya esté saldada, para editar/eliminar cobros.
+      if (balance <= 0 && !(_pmAdmin && payments.length)) {
         toast('Esta reserva ya está pagada completa', false);
         return;
       }
@@ -17095,9 +17097,15 @@
       if (payments.length > 0) {
         info += '<div style="margin-bottom:16px"><div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px;text-transform:uppercase">Pagos registrados</div>';
         payments.forEach(function(p) {
-          info += '<div style="background:var(--surface2);border-radius:8px;padding:10px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center">' +
-            '<div><div style="font-size:13px;font-weight:600">' + p.concepto + '</div><div style="font-size:11px;color:var(--text2)">' + p.metodoPago + ' • ' + p.fecha + ' ' + p.hora + '</div></div>' +
-            '<div style="font-family:Space Mono;font-weight:700;color:var(--green)">$' + p.monto + '</div></div>';
+          info += '<div style="background:var(--surface2);border-radius:8px;padding:10px;margin-bottom:6px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '<div style="min-width:0;"><div style="font-size:13px;font-weight:600">' + p.concepto + '</div><div style="font-size:11px;color:var(--text2)">' + p.metodoPago + ' • ' + p.fecha + ' ' + p.hora + '</div></div>' +
+            '<div style="font-family:Space Mono;font-weight:700;color:var(--green);white-space:nowrap;">$' + _fmt(p.monto) + '</div></div>' +
+            (_pmAdmin ? ('<div style="display:flex;gap:6px;margin-top:8px;">' +
+              '<button onclick="editCobro(\'' + p.id + '\',\'' + resId + '\')" style="flex:1;background:var(--surface3);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">✏️ Editar</button>' +
+              '<button onclick="deleteCobro(\'' + p.id + '\',\'' + resId + '\')" style="flex:1;background:var(--surface3);border:1px solid var(--red);color:var(--red);border-radius:7px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">🗑️ Eliminar</button>' +
+              '</div>') : '') +
+            '</div>';
         });
         info += '</div>';
       }
@@ -17258,6 +17266,76 @@
         render();
       }, 'Registrando pago...');
       window._cobroBusy = false;
+    }
+
+    // ============ EDITAR / ELIMINAR COBRO (solo administrador) ============
+    function editCobro(payId, resId) {
+      if (!(S.user && S.user.rol === 'admin')) { toast('Solo administradores pueden editar cobros', true); return; }
+      var c = (S.cobros || []).find(function (x) { return x.id === payId; });
+      if (!c) { toast('Cobro no encontrado', true); return; }
+      var metodos = ['Efectivo', 'Tarjeta', 'Transferencia', 'Depósito'];
+      if (c.metodoPago && metodos.indexOf(c.metodoPago) === -1) metodos.unshift(c.metodoPago);
+      var h = '';
+      h += '<div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Editas el cobro <b>' + payId + '</b>. El cambio queda registrado en la bitácora.</div>';
+      h += '<label class="form-label" style="font-size:12px;">Monto</label>';
+      h += '<input type="number" step="0.01" id="editCobroMonto" class="login-input" value="' + (c.monto || 0) + '" style="margin-bottom:10px;">';
+      h += '<label class="form-label" style="font-size:12px;">Método de pago</label>';
+      h += '<select id="editCobroMetodo" class="login-input" style="padding:10px;margin-bottom:10px;">' + metodos.map(function (m) { return '<option' + (m === c.metodoPago ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>';
+      h += '<label class="form-label" style="font-size:12px;">Fecha</label>';
+      h += '<input type="date" id="editCobroFecha" class="login-input" value="' + String(c.fecha || '').substring(0, 10) + '">';
+      document.getElementById('taskDetailContent').innerHTML = h;
+      document.getElementById('taskDetailModal').querySelector('.modal-title').textContent = '✏️ Editar cobro';
+      document.getElementById('taskDetailActions').innerHTML = '<button class="form-button" onclick="saveEditCobro(\'' + payId + '\',\'' + resId + '\')" style="width:100%;">Guardar cambios</button>' +
+        '<button class="form-button secondary" onclick="closeModal();openPaymentModal(\'' + resId + '\')" style="width:100%;">Cancelar</button>';
+      closeModal();
+      openModal('taskDetailModal');
+    }
+    async function saveEditCobro(payId, resId) {
+      if (!(S.user && S.user.rol === 'admin')) { toast('Solo administradores pueden editar cobros', true); return; }
+      var c = (S.cobros || []).find(function (x) { return x.id === payId; });
+      if (!c) { toast('Cobro no encontrado', true); return; }
+      var nuevoMonto = parseFloat(document.getElementById('editCobroMonto').value);
+      var nuevoMetodo = document.getElementById('editCobroMetodo').value;
+      var nuevaFecha = document.getElementById('editCobroFecha').value || c.fecha;
+      if (isNaN(nuevoMonto)) { toast('Monto inválido', true); return; }
+      var viejoMonto = c.monto, viejoMetodo = c.metodoPago, viejaFecha = c.fecha;
+      if (nuevoMonto === viejoMonto && nuevoMetodo === viejoMetodo && nuevaFecha === viejaFecha) { closeModal(); openPaymentModal(resId); return; }
+      if (window._cobroBusy) return;
+      window._cobroBusy = true;
+      try {
+        await busy(async function () {
+          var n = now(), fechaLog = normDate(new Date()), horaLog = n.split(' ')[1];
+          var row = [payId, c.reservaId, nuevaFecha, c.hora, nuevoMonto, nuevoMetodo, c.concepto, c.notas || '', c.responsable || (S.user && S.user.usuario) || ''];
+          await sheets.updateById('💰 Cobros', payId, row);
+          var det = payId + ': $' + _fmt(viejoMonto) + '→$' + _fmt(nuevoMonto) + (viejoMetodo !== nuevoMetodo ? (' · ' + viejoMetodo + '→' + nuevoMetodo) : '') + (viejaFecha !== nuevaFecha ? (' · ' + viejaFecha + '→' + nuevaFecha) : '');
+          await sheets.append('📜 Bitácora', [fechaLog, horaLog, (S.user && S.user.usuario) || '', 'Cobro editado', det, 'info']);
+          c.monto = nuevoMonto; c.metodoPago = nuevoMetodo; c.fecha = nuevaFecha;
+          toast('✅ Cobro actualizado');
+          closeModal();
+          render();
+          setTimeout(function () { try { openPaymentModal(resId); } catch (e) {} }, 200);
+        }, 'Actualizando cobro…');
+      } finally { window._cobroBusy = false; }
+    }
+    async function deleteCobro(payId, resId) {
+      if (!(S.user && S.user.rol === 'admin')) { toast('Solo administradores pueden eliminar cobros', true); return; }
+      var c = (S.cobros || []).find(function (x) { return x.id === payId; });
+      if (!c) { toast('Cobro no encontrado', true); return; }
+      if (!confirm('¿Eliminar el cobro ' + payId + ' por $' + _fmt(c.monto) + ' (' + c.metodoPago + ')?\n\nEsta acción no se puede deshacer. Quedará registro en la bitácora.')) return;
+      if (window._cobroBusy) return;
+      window._cobroBusy = true;
+      try {
+        await busy(async function () {
+          var n = now(), fechaLog = normDate(new Date()), horaLog = n.split(' ')[1];
+          await sheets.deleteById('💰 Cobros', payId);
+          await sheets.append('📜 Bitácora', [fechaLog, horaLog, (S.user && S.user.usuario) || '', 'Cobro eliminado', payId + ': $' + _fmt(c.monto) + ' ' + c.metodoPago + ' (' + (c.concepto || '') + ')', 'alerta']);
+          S.cobros = (S.cobros || []).filter(function (x) { return x.id !== payId; });
+          toast('🗑️ Cobro eliminado');
+          closeModal();
+          render();
+          setTimeout(function () { try { openPaymentModal(resId); } catch (e) {} }, 200);
+        }, 'Eliminando cobro…');
+      } finally { window._cobroBusy = false; }
     }
 
     // ============ NEW RESERVA MODAL ============
@@ -24583,6 +24661,8 @@
         h += '<button onclick="closeModal();openReservaModal(\'' + r.id + '\')" style="flex:1;background:var(--surface3);border:1px solid var(--surface3);color:var(--text2);border-radius:8px;padding:7px;font-size:11px;font-weight:700;cursor:pointer;">🔎 Ver reserva</button>';
         if (b.balance > 0.01) {
           h += '<button onclick="closeModal();openPaymentModal(\'' + r.id + '\')" style="flex:1;background:var(--surface3);border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:7px;font-size:11px;font-weight:700;cursor:pointer;">💵 Cobrar este cuarto</button>';
+        } else if (S.user && S.user.rol === 'admin' && _resBalance(r.id, r.tarifaTotal).paid > 0) {
+          h += '<button onclick="closeModal();openPaymentModal(\'' + r.id + '\')" style="flex:1;background:var(--surface3);border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:7px;font-size:11px;font-weight:700;cursor:pointer;">✏️ Editar pagos</button>';
         }
         h += '</div>';
         if (v) {
