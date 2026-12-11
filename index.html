@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-11c';
+    var APP_BUILD = '2026-12-11d';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -14207,7 +14207,7 @@
       if (!confirm('¿Aplicar $' + _fmt(ap) + ' de crédito de cortesía a la reserva de ' + res.huesped + '?')) return;
       await busy(async function () {
         var n = now(), fecha = normDate(new Date()), hora = n.split(' ')[1];
-        var payId = nextId('PAY', S.cobros);
+        var payId = newPayId();
         await sheets.multi([
           { type: 'append', sheet: '💰 Cobros', values: [payId, resId, fecha, hora, ap, 'Crédito de cortesía', 'Crédito de cortesía (reagenda)', '', (S.user && S.user.usuario) || ''] },
           { type: 'append', sheet: '📜 Bitácora', values: [fecha, hora, (S.user && S.user.usuario) || '', 'Crédito de cortesía aplicado', res.huesped + ' Hab. ' + res.habitacionNum + ' — $' + _fmt(ap), 'info'] }
@@ -17029,7 +17029,7 @@
           // Reembolso: registrar un cobro negativo que revierte lo pagado
           var refundCobro = null;
           if (refund && totalPaid > 0) {
-            var payId = nextId('PAY', S.cobros);
+            var payId = newPayId();
             refundCobro = { id: payId, reservaId: resId, fecha: fecha, hora: hora, monto: -Math.abs(totalPaid), metodoPago: 'Reembolso', concepto: 'Reembolso por cancelación', notas: motivo, responsable: (S.user && S.user.usuario) || '' };
             ops.push({ type: 'append', sheet: '💰 Cobros', values: [payId, resId, fecha, hora, -Math.abs(totalPaid), 'Reembolso', 'Reembolso por cancelación', motivo, (S.user && S.user.usuario) || ''] });
           }
@@ -17247,7 +17247,7 @@
       window._cobroBusy = true;
       try { var _spBtn = document.querySelector('#paymentModal [type="submit"], #paymentModal .form-button'); if (_spBtn) { _spBtn.disabled = true; _spBtn.style.opacity = '0.6'; } } catch (e) {}
       await busy(async () => {
-        var id = nextId('PAY', S.cobros);
+        var id = newPayId();
         var n = now();
         var fecha = normDate(new Date());
         var hora = n.split(' ')[1];
@@ -17789,7 +17789,7 @@
         // If payment was added, include it in the same batch
         var payId = null;
         if (wantsPay && payMonto > 0 && payMetodo) {
-          payId = nextId('PAY', S.cobros);
+          payId = newPayId();
           var concepto = payMonto >= total ? 'Liquidación' : 'Anticipo';
           var payRow = [payId, id, fecha, hora, payMonto, payMetodo, concepto, payNotas, S.user.usuario];
           var payLog = [fecha, hora, S.user.usuario, 'Pago Registrado', '$' + payMonto + ' ' + payMetodo + ' (' + concepto + ') - ' + huesped + ' Hab. ' + roomNum, 'info'];
@@ -18282,7 +18282,7 @@
         // Payment
         var payId = null;
         if (payMonto > 0 && payMetodo) {
-          payId = nextId('PAY', S.cobros);
+          payId = newPayId();
           var concepto = payMonto >= _walkin.total ? 'Liquidación' : 'Anticipo';
           var payRow = [payId, resId, fecha, hora, payMonto, payMetodo, concepto, payNotas, S.user.usuario];
           var payLog = [fecha, hora, S.user.usuario, 'Pago Registrado', '$' + payMonto + ' ' + payMetodo + ' (' + concepto + ') - Walk-in ' + _walkin.nombre, 'info'];
@@ -21352,6 +21352,20 @@
       var id, guard = 0;
       do {
         id = 'RES-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        guard++;
+      } while (used[id] && guard < 50);
+      return id;
+    }
+
+    // ID de cobro ÚNICO y a prueba de colisiones (mismo criterio que newResId): evita que un
+    // guardado con estado local desactualizado sobrescriba un pago existente y lo "pierda".
+    function newPayId(extra) {
+      var used = {};
+      (S.cobros || []).forEach(function (c) { if (c && c.id) used[String(c.id)] = 1; });
+      (extra || []).forEach(function (id) { if (id) used[String(id)] = 1; });
+      var id, guard = 0;
+      do {
+        id = 'PAY-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
         guard++;
       } while (used[id] && guard < 50);
       return id;
@@ -25291,7 +25305,7 @@
             }
             var refundCobro = null;
             if (refund && paid > 0) {
-              var payId = nextId('PAY', S.cobros.concat(localChanges.filter(function(x){return x._cobro;}).map(function(x){return x._cobro;})));
+              var payId = newPayId(localChanges.filter(function(x){return x._cobro;}).map(function(x){return x._cobro.id;}));
               refundCobro = { id: payId, reservaId: res.id, fecha: fecha, hora: hora, monto: -Math.abs(paid), metodoPago: 'Reembolso', concepto: 'Reembolso por cancelación', notas: motivo, responsable: (S.user && S.user.usuario) || '' };
               ops.push({ type: 'append', sheet: '💰 Cobros', values: [payId, res.id, fecha, hora, -Math.abs(paid), 'Reembolso', 'Reembolso por cancelación', motivo, (S.user && S.user.usuario) || ''] });
             }
@@ -25366,7 +25380,7 @@
         aplica = Math.round(aplica * 100) / 100;
         if (aplica <= 0.001) continue;
         _asignado = Math.round((_asignado + aplica) * 100) / 100;
-        var payId = nextId('PAY', S.cobros.concat(newCobros));
+        var payId = newPayId(newCobros.map(function(c){return c.id;}));
         var concepto = (aplica >= bal - 0.01) ? 'Liquidación (grupo)' : 'Abono (grupo)';
         ops.push({ type: 'append', sheet: '💰 Cobros', values: [payId, r.id, fecha, hora, aplica, metodo, concepto, 'Grupo ' + groupId, (S.user && S.user.usuario) || ''] });
         newCobros.push({ id: payId, reservaId: r.id, fecha: fecha, hora: hora, monto: aplica, metodoPago: metodo, concepto: concepto, notas: 'Grupo ' + groupId, responsable: (S.user && S.user.usuario) || '' });
