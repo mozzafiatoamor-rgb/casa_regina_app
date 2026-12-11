@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-11b';
+    var APP_BUILD = '2026-12-11c';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -6905,8 +6905,8 @@
       var room = _bookingRooms.find(function(r) { return r.numero === roomNum; });
       var nights = daysUntil(checkin, checkout);
       var total = room.tarifa * nights;
-      var resId = 'RES-' + Date.now();
-      var regId = 'REG-' + Date.now();
+      var resId = newResId();
+      var regId = 'REG-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
       var today = normDate(new Date());
       var ts = now();
 
@@ -10965,7 +10965,7 @@
             var tarifa = hab.tarifa + (hab.personasExtra * peRate);
             var total = tarifa * nights;
             var _adRoom = hab.huespedesPorHab || cot.adultos || 1;
-            var resId = nextId('R', S.reservas.concat(createdIds.map(function(id) { return { id: id }; })));
+            var resId = newResId(createdIds);
             var notas = (_grpId ? '[GRUPO:' + _grpId + '] ' : '') + 'Cotización ' + cot.numero;
             if (hab.personasExtra > 0) notas += ' | ' + hab.personasExtra + ' pers. extra';
 
@@ -11108,7 +11108,7 @@
             var sub = tarifaDiaria * nights;
             var tb = _taxBreak(sub, conIVA);
             var total = sub + tb.iva + tb.ish;
-            var resId = nextId('R', S.reservas.concat(createdIds.map(function (id) { return { id: id }; })));
+            var resId = newResId(createdIds);
             var notas = (grpId ? '[GRUPO:' + grpId + '] ' : '') + 'Cotización ' + (cot.numero || '');
             if (rw.personasExtra > 0) notas += ' | ' + rw.personasExtra + ' pers. extra';
             if (conIVA) {
@@ -17735,7 +17735,7 @@
       window._resBusy = true;
       try { var _srBtn = document.querySelector('#newReservaModal [type="submit"], #newReservaModal .form-button'); if (_srBtn) { _srBtn.disabled = true; _srBtn.style.opacity = '0.6'; } } catch (e) {}
       await busy(async () => {
-        const id = nextId('R', S.reservas);
+        const id = newResId();
         const days = Math.max(daysUntil(checkin, checkout), 1);
         var _peSave = _newResPEData();
         const peSubtotal = days * _peSave.n * _peSave.rate;
@@ -18259,7 +18259,7 @@
         var checkoutStr = normDate(checkout);
 
         // Create reservation
-        var resId = nextId('R', S.reservas);
+        var resId = newResId();
         var resRow = [resId, _walkin.roomNum, _walkin.nombre, _walkin.tel, _walkin.email, today, checkoutStr, _walkin.adultos, _walkin.ninos, _walkin.tarifaFinal, _walkin.total, 'Check-in', 'Walk-in', S.user.usuario, n];
 
         // Room update
@@ -21340,6 +21340,21 @@
     function nextId(prefix, arr) {
       var nums = arr.map(function(item) { return parseInt((item.id || '0').replace(/\D/g, '')) || 0; });
       return prefix + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4, '0');
+    }
+
+    // ID de reserva ÚNICO y a prueba de colisiones. No usa "máximo + 1" del arreglo local
+    // (que puede estar desactualizado en multi-dispositivo y hacer que el guardado sobrescriba
+    // otra reserva existente). Combina marca de tiempo + aleatorio y evita duplicados conocidos.
+    function newResId(extra) {
+      var used = {};
+      (S.reservas || []).forEach(function (r) { if (r && r.id) used[String(r.id)] = 1; });
+      (extra || []).forEach(function (id) { if (id) used[String(id)] = 1; });
+      var id, guard = 0;
+      do {
+        id = 'RES-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        guard++;
+      } while (used[id] && guard < 50);
+      return id;
     }
 
     function showWorking(msg) {
@@ -24564,7 +24579,7 @@
           var _tb = _taxBreak(subtotal, roomFactura);
           var total = _tb.total; // incluye impuestos combinados si esta habitación lleva factura
           var guestName = (sel[num].guest || '').trim() || nombre;
-          var resId = nextId('R', S.reservas.concat(newRes));
+          var resId = newResId(newRes.map(function (r) { return r.id; }));
           var notas = '[GRUPO:' + groupId + ']';
           if (roomFactura) {
             var ivaData = JSON.stringify({ factura: true, folio: _grpFolio, hotel: _hotelNombre, rfc: rfc, razonSocial: razonSocial, subtotal: subtotal, iva: _tb.iva, ish: _tb.ish });
