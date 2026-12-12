@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-11d';
+    var APP_BUILD = '2026-12-12a';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -11805,6 +11805,7 @@
     function renderReportBitacora() {
       var activities = S.bitacora.slice(-30).reverse();
       var h = '<div>';
+      h += '<button class="form-button" onclick="openHistorial()" style="width:100%;margin-bottom:10px;">📜 Ver historial completo (buscar / filtrar por usuario)</button>';
       if (activities.length === 0) {
         h += '<div style="font-size:12px;color:var(--text2);text-align:center;padding:20px">Sin actividad registrada</div>';
       }
@@ -11812,12 +11813,57 @@
         var borderColor = a.tipo === 'warning' ? 'var(--red)' : a.tipo === 'success' ? 'var(--green)' : 'var(--accent)';
         h += '<div class="activity-item" style="border-left-color:' + borderColor + '">';
         h += '<div class="activity-time">' + a.fecha + ' ' + a.hora + '</div>';
-        h += '<div class="activity-action">' + a.accion + '</div>';
-        h += '<div class="activity-user">' + a.usuario + ' · ' + (a.detalle || '') + '</div>';
+        h += '<div class="activity-action">' + _wbEsc(a.accion) + '</div>';
+        h += '<div class="activity-user">' + _wbEsc(a.usuario) + ' · ' + _wbEsc(a.detalle || '') + '</div>';
         h += '</div>';
       });
       h += '</div>';
       return h;
+    }
+
+    // ============ HISTORIAL COMPLETO DE MOVIMIENTOS (bitácora: quién hizo qué) ============
+    function openHistorial() {
+      if (!(S.user && S.user.rol === 'admin')) { toast('Solo administradores pueden ver el historial', true); return; }
+      if (window._histQuery == null) window._histQuery = '';
+      if (window._histUser == null) window._histUser = '';
+      var users = {};
+      (S.bitacora || []).forEach(function (b) { if (b && b.usuario) users[b.usuario] = 1; });
+      var userOpts = '<option value="">Todos los usuarios</option>' + Object.keys(users).sort().map(function (u) { return '<option' + (window._histUser === u ? ' selected' : '') + '>' + _wbEsc(u) + '</option>'; }).join('');
+      var h = '';
+      h += '<div style="font-size:12px;color:var(--text2);margin-bottom:8px;">Todos los movimientos registrados, del más reciente al más antiguo. Cada uno muestra <b>quién lo hizo</b>, cuándo y el detalle.</div>';
+      h += '<input id="histSearch" oninput="histFilter(this.value)" value="' + _wbEscC(window._histQuery || '') + '" placeholder="Buscar: acción, detalle, usuario, fecha…" class="login-input" style="margin-bottom:8px;">';
+      h += '<select id="histUserSel" onchange="histUser(this.value)" class="login-input" style="padding:10px;margin-bottom:10px;">' + userOpts + '</select>';
+      h += '<div id="histList"></div>';
+      document.getElementById('taskDetailContent').innerHTML = h;
+      document.getElementById('taskDetailModal').querySelector('.modal-title').textContent = '📜 Historial de movimientos';
+      document.getElementById('taskDetailActions').innerHTML = '<button class="form-button secondary" onclick="closeModal()" style="width:100%;">Cerrar</button>';
+      _renderHistorialList();
+      openModal('taskDetailModal');
+    }
+    function histFilter(v) { window._histQuery = v; _renderHistorialList(); }
+    function histUser(v) { window._histUser = v; _renderHistorialList(); }
+    function _renderHistorialList() {
+      var q = String(window._histQuery || '').toLowerCase().trim();
+      var u = window._histUser || '';
+      var all = (S.bitacora || []).slice().reverse(); // más reciente primero
+      var filtered = all.filter(function (a) {
+        if (u && a.usuario !== u) return false;
+        if (!q) return true;
+        var blob = ((a.fecha || '') + ' ' + (a.hora || '') + ' ' + (a.usuario || '') + ' ' + (a.accion || '') + ' ' + (a.detalle || '')).toLowerCase();
+        return blob.indexOf(q) !== -1;
+      });
+      var CAP = 400;
+      var shown = filtered.slice(0, CAP);
+      var h = '<div style="font-size:11px;color:var(--text2);margin-bottom:8px;">' + filtered.length + ' movimiento(s)' + (filtered.length > CAP ? (' · mostrando los ' + CAP + ' más recientes') : '') + '</div>';
+      if (!shown.length) h += '<div style="text-align:center;color:var(--text2);padding:20px;">Sin movimientos que coincidan</div>';
+      shown.forEach(function (a) {
+        var c = (a.tipo === 'warning' || a.tipo === 'alerta') ? 'var(--red)' : ((a.tipo === 'success' || a.tipo === 'cobros') ? 'var(--green)' : 'var(--accent)');
+        h += '<div style="border-left:3px solid ' + c + ';background:var(--surface2);border-radius:8px;padding:8px 10px;margin-bottom:6px;">';
+        h += '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><span style="font-size:12px;font-weight:700;color:var(--text);">' + _wbEsc(a.accion || '') + '</span><span style="font-size:10px;color:var(--text2);white-space:nowrap;">' + _wbEsc((a.fecha || '') + ' ' + (a.hora || '')) + '</span></div>';
+        h += '<div style="font-size:11px;color:var(--text2);margin-top:3px;">👤 <b>' + _wbEsc(a.usuario || '—') + '</b>' + (a.detalle ? (' · ' + _wbEsc(a.detalle)) : '') + '</div>';
+        h += '</div>';
+      });
+      var el = document.getElementById('histList'); if (el) el.innerHTML = h;
     }
 
     // --- Export to PDF ---
@@ -12010,9 +12056,10 @@
         '<div class="cobro-stat"><div class="cobro-stat-value" style="color:var(--accent)">$'+totalCollected+'</div><div class="cobro-stat-label">Recaudado</div></div>'+
         '</div>') : '')+
         '<button class="form-button secondary" onclick="openGroupsList()" style="width:100%;margin-bottom:8px;padding:10px;">👥 Ver grupos de reservas</button>'+
-        (_cobAdmin ? ('<button class="form-button secondary" onclick="corteDeCaja()" style="width:100%;margin-bottom:12px;padding:10px;">💰 Corte de Caja del Día' +
+        (_cobAdmin ? ('<button class="form-button secondary" onclick="corteDeCaja()" style="width:100%;margin-bottom:8px;padding:10px;">💰 Corte de Caja del Día' +
         (todayPay.length > 0 ? ' <span style=\\"font-size:10px;color:var(--text2);font-weight:400\\">(' + todayPay.length + ' movimientos · $' + todayTotal + ')</span>' : '') +
-        '</button>') : '');
+        '</button>') : '')+
+        (_cobAdmin ? ('<button class="form-button secondary" onclick="openHistorial()" style="width:100%;margin-bottom:12px;padding:10px;">📜 Historial de movimientos <span style="font-size:10px;color:var(--text2);font-weight:400">(quién hizo qué)</span></button>') : '');
 
       try { renderCobrosFilterSection(); } catch(e) {}
 
