@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-12b';
+    var APP_BUILD = '2026-12-12c';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -24436,6 +24436,7 @@
 
     function openGroupReservaModal() {
       window._groupSel = {};
+      window._grpSvForm = null;
       var today = normDate(new Date());
       var salida = normDate(new Date(Date.now() + 86400000));
       var h = '';
@@ -24456,6 +24457,7 @@
       h += '</div>';
       h += '<div style="font-size:12px;font-weight:700;margin-bottom:6px;">Habitaciones</div>';
       h += '<div id="groupRoomsList"></div>';
+      h += '<div id="grpSobreventaBox"></div>';
       // Factura por habitación: marca 🧾 en cada habitación que la requiera (ISH 5% + IVA 16% compuesto)
       h += '<div style="font-size:11px;color:var(--text2);margin:10px 0 4px;">🧾 Marca la casilla de factura en cada habitación que la requiera.</div>';
       h += '<div id="grp_facturaFields" style="display:none;margin-bottom:6px;">';
@@ -24546,6 +24548,7 @@
       var el = document.getElementById('groupRoomsList');
       var rooms = (S.rooms || []).filter(function (rm) { return !_maintBlocks(rm, checkin || normDate(new Date())) && rm.estado !== 'Fuera de servicio'; });
       var h = '';
+      var _isAdmin = S.user && S.user.rol === 'admin';
       rooms.forEach(function (rm) {
         // Disponible = sin traslape de reservas Y sin bloqueo manual por estado "Ocupada"
         var overlap = false;
@@ -24553,14 +24556,17 @@
         var manualBlock = false;
         try { manualBlock = _ocupManualBlocksRange(rm, checkin); } catch (e) {}
         var avail = !overlap && !manualBlock;
-        var reason = manualBlock ? ' · 🔒 ocupada (estado)' : (overlap ? ' · ocupada estas fechas' : '');
+        // El admin puede sobrevender un cuarto que solo está ocupado por otra reserva (no por estado/mantenimiento)
+        var canOversell = _isAdmin && overlap && !manualBlock;
+        var selectable = avail || canOversell;
+        var reason = manualBlock ? ' · 🔒 ocupada (estado)' : (overlap ? (canOversell ? ' · <span style="color:var(--red);font-weight:700;">⚠️ ya vendida — sobreventa</span>' : ' · ocupada estas fechas') : '');
         var sel = window._groupSel[rm.numero];
         var std = sel ? (parseFloat(sel.stdTarifa) || 0) : (parseFloat(rm.tarifa) || 0);
         var cur = sel ? (parseFloat(sel.tarifa) || 0) : std;
         var esp = sel && std > 0 && cur < std;
-        h += '<div style="border-radius:8px;margin-bottom:6px;background:var(--surface2);' + (avail ? '' : 'opacity:.5;') + '">';
+        h += '<div style="border-radius:8px;margin-bottom:6px;background:var(--surface2);' + (selectable ? '' : 'opacity:.5;') + (canOversell ? 'border:1px solid var(--red);' : '') + '">';
         h += '<div style="display:flex;align-items:center;gap:8px;padding:8px;">';
-        h += '<input type="checkbox" ' + (sel ? 'checked' : '') + ' ' + (avail ? '' : 'disabled') + ' onchange="_groupToggleRoom(\'' + rm.numero + '\',this.checked)" style="width:18px;height:18px;flex-shrink:0;">';
+        h += '<input type="checkbox" ' + (sel ? 'checked' : '') + ' ' + (selectable ? '' : 'disabled') + ' onchange="_groupToggleRoom(\'' + rm.numero + '\',this.checked)" style="width:18px;height:18px;flex-shrink:0;">';
         h += '<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:600;">Hab. ' + rm.numero + ' · ' + _wbEsc(rm.tipo) + '</div><div style="font-size:11px;color:var(--text2);">$' + _fmt(rm.tarifa) + '/noche' + reason + '</div></div>';
         if (sel) {
           h += '<input type="number" min="0" step="1" value="' + cur + '" title="Tarifa por noche" onchange="_groupSetTarifa(\'' + rm.numero + '\',this.value)" style="width:64px;font-size:11px;padding:5px;border-radius:6px;border:1px solid ' + (esp ? 'var(--accent)' : 'var(--surface3)') + ';background:var(--surface3);color:' + (esp ? 'var(--accent)' : 'var(--text)') + ';font-weight:' + (esp ? '700' : '400') + ';">';
@@ -24583,8 +24589,36 @@
         h += '</div>';
       });
       el.innerHTML = h || '<div style="font-size:12px;color:var(--text2);">No hay habitaciones.</div>';
+      // Sobreventa: si algún cuarto SELECCIONADO ya está vendido esas fechas, pedir los datos del traslado (compartidos para todo el grupo)
+      var _svBox = document.getElementById('grpSobreventaBox');
+      if (_svBox) {
+        var _svSel = Object.keys(window._groupSel || {}).filter(function (num) {
+          var r2 = (S.rooms || []).find(function (x) { return x.numero === num; });
+          if (!r2) return false;
+          var ov2 = false; try { ov2 = hasOverlap(num, checkin, checkout, null); } catch (e) {}
+          var mb2 = false; try { mb2 = _ocupManualBlocksRange(r2, checkin); } catch (e) {}
+          return ov2 && !mb2;
+        });
+        if (_svSel.length && _isAdmin) {
+          window._grpSvForm = window._grpSvForm || {};
+          var f = window._grpSvForm;
+          var _hb = '';
+          _hb += '<div style="background:rgba(239,68,68,.1);border:1px solid var(--red);border-radius:10px;padding:10px 12px;margin:8px 0;">';
+          _hb += '<div style="font-size:12px;font-weight:700;color:var(--red);margin-bottom:4px;">⚠️ Sobreventa · Hab. ' + _svSel.join(', ') + '</div>';
+          _hb += '<div style="font-size:11px;color:var(--text2);margin-bottom:8px;line-height:1.5;">Estas habitaciones ya están vendidas esa noche. Los huéspedes de este grupo se alojarán fuera y regresarán después. Indica el traslado (aplica a todas):</div>';
+          _hb += '<input id="grpSvDestino" class="login-input" placeholder="Hotel/alojamiento externo" value="' + _wbEscC(f.destino || '') + '" oninput="_grpSvSet(\'destino\',this.value)" style="margin-bottom:8px;">';
+          _hb += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">';
+          _hb += '<div><label class="form-label" style="font-size:11px;">Noche del traslado</label><input type="date" id="grpSvNoche" class="login-input" value="' + (f.noche || checkin) + '" oninput="_grpSvSet(\'noche\',this.value)"></div>';
+          _hb += '<div><label class="form-label" style="font-size:11px;">Regresan el</label><input type="date" id="grpSvRegreso" class="login-input" value="' + (f.regreso || checkout) + '" oninput="_grpSvSet(\'regreso\',this.value)"></div>';
+          _hb += '</div></div>';
+          _svBox.innerHTML = _hb;
+        } else {
+          _svBox.innerHTML = '';
+        }
+      }
       _groupUpdateTotal();
     }
+    function _grpSvSet(field, val) { window._grpSvForm = window._grpSvForm || {}; window._grpSvForm[field] = val; }
     function _groupToggleRoom(num, on) {
       var rm = (S.rooms || []).find(function (r) { return r.numero === num; });
       if (on) window._groupSel[num] = { tarifa: parseFloat(rm.tarifa) || 0, stdTarifa: parseFloat(rm.tarifa) || 0, motivo: '', guest: '', factura: false };
@@ -24673,17 +24707,30 @@
       if (!nombre) { toast('Escribe el titular', true); return; }
       if (!nums.length) { toast('Selecciona al menos una habitación', true); return; }
       if (checkin >= checkout) { toast('La salida debe ser después de la entrada', true); return; }
-      // Validar que ninguna habitación seleccionada esté ocupada (por estado o por otra reserva)
-      var _blocked = [];
+      // Validar habitaciones ocupadas. El admin puede SOBREVENDER las que solo están tomadas por otra reserva.
+      var _isAdminGrp = S.user && S.user.rol === 'admin';
+      var _blocked = [], _svSet = {};
       nums.forEach(function (num) {
         var rm = (S.rooms || []).find(function (r) { return r.numero === num; });
         if (!rm) { _blocked.push('Hab. ' + num + ' (no existe)'); return; }
         var mb = false; try { mb = _ocupManualBlocksRange(rm, checkin); } catch (e) {}
         var ov = false; try { ov = hasOverlap(rm.numero, checkin, checkout, null); } catch (e) {}
         if (mb) _blocked.push('Hab. ' + num + ' (ocupada por estado)');
-        else if (ov) _blocked.push('Hab. ' + num + ' (ya reservada esas fechas)');
+        else if (ov) {
+          if (_isAdminGrp) _svSet[num] = true;                         // sobreventa permitida
+          else _blocked.push('Hab. ' + num + ' (ya reservada esas fechas)');
+        }
       });
       if (_blocked.length) { toast('No se puede crear la reserva: ' + _blocked.join(', ') + '. Quítalas de la selección o cambia las fechas.', true); return; }
+      // Si hay sobreventa, exigir los datos del traslado (compartidos)
+      var _svNums = Object.keys(_svSet);
+      var _svData = window._grpSvForm || {};
+      if (_svNums.length && !(_svData.destino && String(_svData.destino).trim())) {
+        toast('Indica a qué hotel externo se trasladan los huéspedes de la sobreventa (Hab. ' + _svNums.join(', ') + ')', true);
+        try { var _d = document.getElementById('grpSvDestino'); if (_d) _d.focus(); } catch (e) {}
+        return;
+      }
+      var _svTag = _svNums.length ? ('[TRASLADO:' + JSON.stringify({ destino: String(_svData.destino).trim(), noche: _svData.noche || checkin, regreso: _svData.regreso || checkout }) + ']') : '';
       // Validar motivo obligatorio en habitaciones con precio especial (tarifa por debajo de la estándar)
       var _needMotivo = [];
       nums.forEach(function (num) {
@@ -24722,6 +24769,7 @@
           var guestName = (sel[num].guest || '').trim() || nombre;
           var resId = newResId(newRes.map(function (r) { return r.id; }));
           var notas = '[GRUPO:' + groupId + ']';
+          if (_svSet[num] && _svTag) { notas += ' ' + _svTag; }   // sobreventa: traslado de este cuarto
           if (roomFactura) {
             var ivaData = JSON.stringify({ factura: true, folio: _grpFolio, hotel: _hotelNombre, rfc: rfc, razonSocial: razonSocial, subtotal: subtotal, iva: _tb.iva, ish: _tb.ish });
             notas += '[IVA:' + ivaData + ']';
@@ -24745,13 +24793,17 @@
           }
         });
         ops.push({ type: 'append', sheet: '📜 Bitácora', values: [fecha, hora, (S.user && S.user.usuario) || '', (walkin ? 'Walk-in de grupo' : 'Reserva de grupo'), nombre + ' · ' + nums.length + ' hab. (' + groupId + ')', 'info'] });
+        if (_svNums.length) {
+          ops.push({ type: 'append', sheet: '📜 Bitácora', values: [fecha, hora, (S.user && S.user.usuario) || '', 'Sobreventa / Traslado (grupo)', nombre + ' · Hab. ' + _svNums.join(', ') + ' se alojan en ' + String(_svData.destino).trim() + ' la noche ' + (_svData.noche || checkin) + ', regresan ' + (_svData.regreso || checkout), 'warning'] });
+        }
         await sheets.multi(ops);
         S.reservas = S.reservas.concat(newRes);
         S.registros = (S.registros || []).concat(newRegs);
         // Estado local de habitaciones ocupadas por walk-in
         occRooms.forEach(function (num) { var ri = S.rooms.findIndex(function (r) { return r.numero === num; }); if (ri !== -1) S.rooms[ri].estado = 'Ocupada'; });
         try { addOrUpdateClient(nombre, tel, email); } catch (e) {}
-        toast(walkin ? ('✅ Walk-in de grupo: ' + nums.length + ' hab. con check-in') : ('✅ Grupo creado: ' + nums.length + ' habitaciones'));
+        window._grpSvForm = null;
+        toast(walkin ? ('✅ Walk-in de grupo: ' + nums.length + ' hab. con check-in') : ('✅ Grupo creado: ' + nums.length + ' habitaciones' + (_svNums.length ? ' (' + _svNums.length + ' en sobreventa)' : '')));
         closeModal();
         render();
         setTimeout(function () { openGroupSummary(groupId); }, 300);
@@ -24792,9 +24844,10 @@
       t.reservas.forEach(function (r) {
         var b = _resBalance(r.id, r.tarifaTotal);
         var v = (typeof parseIVAData === 'function') ? parseIVAData(r.notas) : null;
-        h += '<div style="padding:9px 10px;background:var(--surface2);border-radius:8px;margin-bottom:6px;">';
+        var _tr = _trasladoData(r);
+        h += '<div style="padding:9px 10px;background:var(--surface2);border-radius:8px;margin-bottom:6px;' + (_tr ? 'border:1px solid var(--red);' : '') + '">';
         h += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">';
-        h += '<div style="flex:1;min-width:0;"><div style="font-size:12px;font-weight:700;color:var(--accent);">🛏️ Hab. ' + r.habitacionNum + (v ? ' <span style="font-size:9px;background:#e8f5e9;color:#2e7d32;padding:1px 5px;border-radius:4px;">🧾</span>' : '') + '</div><input id="grpGuest_' + r.id + '" value="' + _wbEscC(r.huesped) + '" placeholder="Huésped de este cuarto" style="width:100%;box-sizing:border-box;background:var(--surface3);border:1px solid var(--surface3);border-radius:6px;padding:6px 8px;font-size:13px;color:var(--text);margin-top:4px;"><div style="font-size:11px;color:var(--text2);margin-top:3px;">' + r.estado + ' · Total $' + _fmt(r.tarifaTotal) + '</div></div>';
+        h += '<div style="flex:1;min-width:0;"><div style="font-size:12px;font-weight:700;color:var(--accent);">🛏️ Hab. ' + r.habitacionNum + (v ? ' <span style="font-size:9px;background:#e8f5e9;color:#2e7d32;padding:1px 5px;border-radius:4px;">🧾</span>' : '') + (_tr ? ' <span style="font-size:9px;background:rgba(239,68,68,.15);color:var(--red);padding:1px 5px;border-radius:4px;">⚠️ sobreventa</span>' : '') + '</div><input id="grpGuest_' + r.id + '" value="' + _wbEscC(r.huesped) + '" placeholder="Huésped de este cuarto" style="width:100%;box-sizing:border-box;background:var(--surface3);border:1px solid var(--surface3);border-radius:6px;padding:6px 8px;font-size:13px;color:var(--text);margin-top:4px;"><div style="font-size:11px;color:var(--text2);margin-top:3px;">' + r.estado + ' · Total $' + _fmt(r.tarifaTotal) + '</div></div>';
         h += '<div style="text-align:right;font-size:12px;"><div style="color:var(--green);">Pagado $' + _fmt(b.paid) + '</div><div style="color:' + (b.balance > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:700;">Saldo $' + _fmt(b.balance) + '</div></div>';
         h += '</div>';
         // Huéspedes ya pre-registrados (del link del encargado o del registro manual)
