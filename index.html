@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-12a';
+    var APP_BUILD = '2026-12-12b';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -9332,11 +9332,12 @@
                   </div>`;
                   } else {
                     out += `
-                  <div class="reservation-item" onclick="openReservaModal('${r.id}')" style="border-left-color: ${borderOf(r.estado)}">
+                  <div class="reservation-item" onclick="openReservaModal('${r.id}')" style="border-left-color: ${_esTraslado(r) ? 'var(--red)' : borderOf(r.estado)}">
                     <div class="res-header">
-                      <div class="res-guest">${r.huesped}</div>
+                      <div class="res-guest">${_esTraslado(r) ? '⚠️ ' : ''}${r.huesped}</div>
                       <div class="status-badge" style="background: ${bodyBadgeBg(r.estado)};">${r.estado}</div>
                     </div>
+                    ${_esTraslado(r) ? '<div style="font-size:11px;color:var(--red);font-weight:700;margin:2px 0;">⚠️ Sobreventa · traslado de noche</div>' : ''}
                     <div class="res-room">Habitación ${r.habitacionNum}</div>
                     <div class="res-dates">${formatDate(r.fechaEntrada)} → ${formatDate(r.fechaSalida)}</div>
                     <div class="res-footer">
@@ -16431,6 +16432,7 @@
 
       document.getElementById('reservaModalContent').innerHTML = content;
       try { document.getElementById('reservaModalContent').insertAdjacentHTML('afterbegin', _resGroupBannerHTML(res)); } catch (e) {}
+      try { document.getElementById('reservaModalContent').insertAdjacentHTML('afterbegin', _trasladoBannerHTML(res)); } catch (e) {}
 
       // Add message template quick-send buttons
       if (res.estado !== 'Cancelada') {
@@ -17417,7 +17419,7 @@
 
     function getNotasWithoutIVA(notas) {
       if (!notas) return '';
-      return notas.replace(/\s*\|\s*\[IVA:\{.*?\}\]/, '').replace(/\[IVA:\{.*?\}\]/, '').replace(/\s*\|\s*\[FACT:[^\]]*\]/g, '').replace(/\[FACT:[^\]]*\]/g, '').replace(/\s*\|\s*\[GRUPO:[^\]]*\]/g, '').replace(/\[GRUPO:[^\]]*\]/g, '').replace(/\s*\|\s*\[TITULAR:[^\]]*\]/g, '').replace(/\[TITULAR:[^\]]*\]/g, '').replace(/\s*\|\s*\[OCUP:[^\]]*\]/g, '').replace(/\[OCUP:[^\]]*\]/g, '').trim();
+      return notas.replace(/\s*\|\s*\[IVA:\{.*?\}\]/, '').replace(/\[IVA:\{.*?\}\]/, '').replace(/\s*\|\s*\[FACT:[^\]]*\]/g, '').replace(/\[FACT:[^\]]*\]/g, '').replace(/\s*\|\s*\[GRUPO:[^\]]*\]/g, '').replace(/\[GRUPO:[^\]]*\]/g, '').replace(/\s*\|\s*\[TITULAR:[^\]]*\]/g, '').replace(/\[TITULAR:[^\]]*\]/g, '').replace(/\s*\|\s*\[OCUP:[^\]]*\]/g, '').replace(/\[OCUP:[^\]]*\]/g, '').replace(/\s*\|\s*\[TRASLADO:\{.*?\}\]/g, '').replace(/\[TRASLADO:\{.*?\}\]/g, '').trim();
     }
 
     // Bloqueo manual: habitación marcada "Ocupada" a mano (no por check-in).
@@ -17701,20 +17703,67 @@
     }
 
     // Verifica si hay solapamiento de fechas para una habitación
+    // Detecta una reserva con TRASLADO (sobreventa): su huésped se aloja fuera esa noche,
+    // así que NO ocupa físicamente el cuarto y puede coexistir con la reserva original.
+    function _esTraslado(res) { return /\[TRASLADO:/.test(String(res && res.notas || '')); }
+    function _trasladoData(res) {
+      try { var m = String(res && res.notas || '').match(/\[TRASLADO:(\{.*?\})\]/); return m ? JSON.parse(m[1]) : null; } catch (e) { return null; }
+    }
     function hasOverlap(roomNum, checkin, checkout, excludeId) {
       return S.reservas.filter(r =>
         r.habitacionNum === roomNum &&
         r.estado !== 'Cancelada' &&
         r.estado !== 'Check-out' &&
-        r.id !== excludeId
+        r.id !== excludeId &&
+        !_esTraslado(r)
       ).some(r => {
         // Solapamiento: la nueva entrada es antes de la salida existente Y la nueva salida es después de la entrada existente
         return checkin < r.fechaSalida && checkout > r.fechaEntrada;
       });
     }
 
+    // ===== SOBREVENTA / TRASLADO DE NOCHE (solo admin): vender una noche ya vendida =====
+    function openSobreventaModal(roomNum, checkin, checkout) {
+      var existing = (S.reservas || []).filter(function (r) {
+        return r.habitacionNum === roomNum && r.estado !== 'Cancelada' && r.estado !== 'Check-out' && !_esTraslado(r) && checkin < r.fechaSalida && checkout > r.fechaEntrada;
+      });
+      var quien = existing.length ? existing.map(function (r) { return _wbEsc(r.huesped) + ' (' + formatDate(r.fechaEntrada) + '→' + formatDate(r.fechaSalida) + ')'; }).join(', ') : '—';
+      var h = '';
+      h += '<div style="background:rgba(239,68,68,.1);border:1px solid var(--red);border-radius:var(--radius);padding:11px 12px;margin-bottom:12px;font-size:12px;color:var(--text);line-height:1.5;">⚠️ La <b>Hab. ' + roomNum + '</b> ya está vendida esa noche a: <b>' + quien + '</b>.<br><br>Vas a <b>vender esta noche otra vez</b> (sobreventa). El huésped de <b>esta nueva reserva</b> se alojará fuera esa noche y regresará después; esta reserva <b>no</b> bloqueará el cuarto y quedará marcada con el traslado.</div>';
+      h += '<label class="form-label" style="font-size:12px;">¿A qué hotel/alojamiento externo se traslada?</label>';
+      h += '<input id="svDestino" class="login-input" placeholder="Nombre del hotel externo" style="margin-bottom:10px;">';
+      h += '<label class="form-label" style="font-size:12px;">Noche del traslado</label>';
+      h += '<input type="date" id="svNoche" class="login-input" value="' + checkin + '" style="margin-bottom:10px;">';
+      h += '<label class="form-label" style="font-size:12px;">Regresa el (día que le corresponde)</label>';
+      h += '<input type="date" id="svRegreso" class="login-input" value="' + checkout + '">';
+      document.getElementById('taskDetailContent').innerHTML = h;
+      document.getElementById('taskDetailModal').querySelector('.modal-title').textContent = '⚠️ Sobreventa / Traslado';
+      document.getElementById('taskDetailActions').innerHTML =
+        '<button class="form-button" onclick="confirmSobreventa()" style="width:100%;background:var(--red);color:#fff;">Confirmar sobreventa y guardar reserva</button>' +
+        '<button class="form-button secondary" onclick="closeModal()" style="width:100%;">Cancelar</button>';
+      openModal('taskDetailModal');
+    }
+    function confirmSobreventa() {
+      var destino = (document.getElementById('svDestino').value || '').trim();
+      var noche = document.getElementById('svNoche').value;
+      var regreso = document.getElementById('svRegreso').value;
+      if (!destino) { toast('Escribe a dónde se traslada el huésped', true); return; }
+      window._sobreventaData = { destino: destino, noche: noche, regreso: regreso };
+      closeModal();
+      setTimeout(function () { try { saveNewReserva(null); } catch (e) { window._sobreventaData = null; } }, 60);
+    }
+    // Banner de traslado para el detalle de la reserva
+    function _trasladoBannerHTML(res) {
+      var t = _trasladoData(res);
+      if (!t) return '';
+      return '<div style="background:rgba(239,68,68,.12);border:1px solid var(--red);border-radius:var(--radius);padding:12px;margin-bottom:12px;">' +
+        '<div style="font-size:12px;font-weight:700;color:var(--red);margin-bottom:2px;">⚠️ Sobreventa · Traslado de noche</div>' +
+        '<div style="font-size:11px;color:var(--text2);line-height:1.5;">Este huésped <b>se aloja fuera</b> la noche del <b>' + formatDate(t.noche) + '</b>' + (t.destino ? ' en <b>' + _wbEsc(t.destino) + '</b>' : '') + ' y <b>regresa el ' + formatDate(t.regreso) + '</b>. El hotel se encarga del traslado, sin costo extra para el huésped.</div>' +
+        '</div>';
+    }
+
     async function saveNewReserva(event) {
-      event.preventDefault();
+      if (event && event.preventDefault) event.preventDefault();
       if (_editResId) { return saveEditReserva(event); }
 
       const roomNum = document.getElementById('newResRoomId').value;
@@ -17765,8 +17814,13 @@
       }
 
       // Validar solapamiento de fechas
-      if (hasOverlap(roomNum, checkin, checkout, null)) {
-        toast('Hab. ' + roomNum + ' ya tiene reserva en esas fechas', true);
+      if (hasOverlap(roomNum, checkin, checkout, null) && !window._sobreventaData) {
+        if (S.user && S.user.rol === 'admin') {
+          // Sobreventa: el admin puede vender esta noche ya vendida y registrar el traslado del huésped.
+          openSobreventaModal(roomNum, checkin, checkout);
+        } else {
+          toast('Hab. ' + roomNum + ' ya tiene reserva en esas fechas', true);
+        }
         return;
       }
 
@@ -17812,6 +17866,12 @@
           notas = (notas ? notas + ' | ' : '') + '[IVA:' + ivaData + ']';
         }
 
+        // Sobreventa / traslado: marca la reserva para que coexista con la original y deja constancia del movimiento.
+        var _sv = window._sobreventaData;
+        if (_sv) {
+          notas = (notas ? notas + ' | ' : '') + '[TRASLADO:' + JSON.stringify(_sv) + ']';
+        }
+
         // Se confirma SOLO con pago: anticipo (si está configurado) o liquidación total.
         // Sin pago, la reserva queda APARTADA (Reservada), aunque no se pida anticipo.
         var _aPctNew = getAnticipoPct();
@@ -17821,7 +17881,9 @@
           _initEstado = 'Confirmada';
         }
         const row = [id, roomNum, huesped, tel, email, checkin, checkout, adultos, niños, tarifa, total, _initEstado, notas, S.user.usuario, n];
-        const logRow = [fecha, hora, S.user.usuario, 'Nueva Reserva', huesped + ' en Hab. ' + roomNum + (wantsFactura ? ' (Factura)' : '') + (_precioMotivo ? ' · Precio especial: ' + _precioMotivo : ''), 'info'];
+        const logRow = _sv
+          ? [fecha, hora, S.user.usuario, 'Sobreventa / Traslado', huesped + ' en Hab. ' + roomNum + ' (noche ' + (_sv.noche || checkin) + '): se aloja en ' + (_sv.destino || 'hotel externo') + ', regresa ' + (_sv.regreso || checkout), 'warning']
+          : [fecha, hora, S.user.usuario, 'Nueva Reserva', huesped + ' en Hab. ' + roomNum + (wantsFactura ? ' (Factura)' : '') + (_precioMotivo ? ' · Precio especial: ' + _precioMotivo : ''), 'info'];
 
         var _titRegId = 'REG-' + Date.now();
         // Datos de INE escaneados en la reserva: fluyen al registro (y de ahí al check-in)
@@ -17864,7 +17926,8 @@
         addOrUpdateClient(huesped, tel, email);
         _acSelectedClient = null;
 
-        toast('Reserva guardada');
+        toast(_sv ? '✅ Sobreventa registrada (traslado anotado)' : 'Reserva guardada');
+        window._sobreventaData = null;
         closeModal();
         render();
 
@@ -17878,6 +17941,7 @@
         }
       }, 'Guardando reserva...');
       window._resBusy = false;
+      window._sobreventaData = null;
     }
 
     // ====== EDITAR RESERVA GUARDADA ======
@@ -22545,7 +22609,22 @@
         var fe = String(r.fechaEntrada || '').substring(0, 10);
         return fe === today || fe === manana || fe === pasado;
       });
-      if (!list.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
+      // Traslados (sobreventa) cuya noche es hoy o mañana
+      var _trasHoy = (S.reservas || []).filter(function (r) {
+        if (r.estado === 'Cancelada' || r.estado === 'Check-out') return false;
+        var t = _trasladoData(r); if (!t) return false;
+        var nn = String(t.noche || '').substring(0, 10);
+        return nn === today || nn === manana;
+      });
+      function _trasRow(r) {
+        var t = _trasladoData(r) || {};
+        var nn = String(t.noche || '').substring(0, 10);
+        return '<div class="arr-item"><div class="arr-info"><div class="arr-name">⚠️ ' + _wbEsc(r.huesped || '') + '</div>'
+          + '<div class="arr-meta">Hab. ' + _wbEsc(r.habitacionNum || '') + ' · se aloja en <b>' + _wbEsc(t.destino || 'hotel externo') + '</b>' + (nn === today ? ' <b>ESTA NOCHE</b>' : ' mañana') + ' · regresa ' + formatDate(t.regreso) + '</div></div>'
+          + '<div style="flex:0 0 auto;"><button class="arr-btn" onclick="openReservaModal(\'' + r.id + '\')">Ver</button></div></div>';
+      }
+      var _trasBlock = _trasHoy.length ? ('<div class="arr-sub" style="background:rgba(239,68,68,.28);color:#fff;">⚠️ TRASLADOS · SOBREVENTA (' + _trasHoy.length + ')</div>' + _trasHoy.map(_trasRow).join('')) : '';
+      if (!list.length && !_trasHoy.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
       // Orden: primero las de hoy, luego mañana; por habitación
       list.sort(function (a, b) {
         var fa = String(a.fechaEntrada).substring(0, 10), fb = String(b.fechaEntrada).substring(0, 10);
@@ -22576,6 +22655,7 @@
       var html = '<div class="arr-alert">';
       html += '<div class="arr-head"><span class="arr-ic">🛎️</span> <span>Llegadas próximas</span>'
         + '<button onclick="_refreshArrivals()" title="Actualizar pre-registros" style="margin-left:auto;background:rgba(255,255,255,.18);color:#fff;border:none;border-radius:20px;padding:5px 12px;font-size:11px;font-weight:800;cursor:pointer;">🔄 Actualizar</button></div>';
+      html += _trasBlock;
       if (_preCount) html += '<div style="font-size:11px;color:#34d399;font-weight:800;margin:-4px 0 8px;">✅ ' + _preCount + ' de ' + list.length + ' ya hicieron su pre-registro</div>';
       if (hoyList.length) {
         html += '<div class="arr-sub arr-hoy">HOY (' + hoyList.length + ') — ten todo listo</div>';
