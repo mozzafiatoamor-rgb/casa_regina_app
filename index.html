@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-12c';
+    var APP_BUILD = '2026-12-16a';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -13722,6 +13722,151 @@
         doc.save(fileName);
         toast('PDF descargado: ' + fileName);
       }
+    }
+
+    // ============ DESGLOSE PARA FACTURACIÓN DEL GRUPO (por habitación y por noche) ============
+    // Genera un PDF con una línea por habitación-noche cuyos montos SUMAN EXACTAMENTE el total del grupo,
+    // para que el despacho emita una factura por cada habitación-noche sin descuadres de redondeo.
+    function _facturaLineasHab(res) {
+      // Devuelve las líneas por noche de una habitación, con subtotal/ISH/IVA/total que suman el total de la hab.
+      var nights = Math.max(daysUntil(res.fechaEntrada, res.fechaSalida), 1);
+      var total = Math.round((parseFloat(res.tarifaTotal) || 0) * 100) / 100;
+      var v = (typeof parseIVAData === 'function') ? parseIVAData(res.notas) : null;
+      var sub, ish, iva;
+      if (v && v.subtotal != null) {
+        sub = Math.round((parseFloat(v.subtotal) || 0) * 100) / 100;
+        ish = Math.round((parseFloat(v.ish) || 0) * 100) / 100;
+        iva = Math.round((total - sub - ish) * 100) / 100; // IVA ajustado para que sub+ish+iva = total EXACTO
+      } else {
+        // Sin factura previa: se desglosa el total como monto con impuestos incluidos (ISH 5% + IVA 16% compuesto)
+        sub = Math.round((total / (1 + ISH_RATE) / (1 + IVA_RATE)) * 100) / 100;
+        ish = Math.round((sub * ISH_RATE) * 100) / 100;
+        iva = Math.round((total - sub - ish) * 100) / 100;
+      }
+      var lines = [];
+      var accS = 0, accI = 0, accV = 0;
+      var d0 = new Date(String(res.fechaEntrada).substring(0, 10) + 'T00:00:00');
+      for (var i = 0; i < nights; i++) {
+        var last = (i === nights - 1);
+        var lS = last ? Math.round((sub - accS) * 100) / 100 : Math.round((sub / nights) * 100) / 100;
+        var lI = last ? Math.round((ish - accI) * 100) / 100 : Math.round((ish / nights) * 100) / 100;
+        var lV = last ? Math.round((iva - accV) * 100) / 100 : Math.round((iva / nights) * 100) / 100;
+        accS = Math.round((accS + lS) * 100) / 100; accI = Math.round((accI + lI) * 100) / 100; accV = Math.round((accV + lV) * 100) / 100;
+        var dd = new Date(d0.getTime()); dd.setDate(dd.getDate() + i);
+        lines.push({ fecha: normDate(dd), hab: res.habitacionNum, sub: lS, ish: lI, iva: lV, total: Math.round((lS + lI + lV) * 100) / 100 });
+      }
+      return lines;
+    }
+    function generateGroupFacturacionPDF(groupId) {
+      if (!(window.jspdf && window.jspdf.jsPDF)) { toast('No se pudo cargar el generador de PDF', true); return; }
+      var rs = (_groupReservas(groupId) || []).filter(function (r) { return !/cancel/i.test(String(r.estado || '')); });
+      if (!rs.length) { toast('Grupo sin habitaciones para facturar', true); return; }
+      rs.sort(function (a, b) { return (parseInt(a.habitacionNum) || 0) - (parseInt(b.habitacionNum) || 0); });
+      var titular = (typeof _groupTitular === 'function') ? _groupTitular(groupId) : (rs[0].huesped || 'Grupo');
+      var hi = {}; try { hi = getHotelInfo(); } catch (e) {}
+      // Datos fiscales (del primer cuarto con factura)
+      var fiscal = null;
+      for (var i = 0; i < rs.length; i++) { var vv = parseIVAData(rs[i].notas); if (vv && (vv.rfc || vv.razonSocial)) { fiscal = vv; break; } }
+      // Total pagado por el grupo (para cruce)
+      var pagado = 0;
+      rs.forEach(function (r) { pagado += (S.cobros || []).filter(function (c) { return c.reservaId === r.id; }).reduce(function (s, c) { return s + (parseFloat(c.monto) || 0); }, 0); });
+      pagado = Math.round(pagado * 100) / 100;
+
+      var jsPDF = window.jspdf.jsPDF;
+      var doc = new jsPDF({ unit: 'mm', format: 'a4' });
+      var pageW = 210, marginX = 14, y = 14;
+      var sumS = 0, sumI = 0, sumV = 0, sumT = 0, totalGrupo = 0;
+
+      function header() {
+        y = 14;
+        try { var lw = 55, lh = Math.round(lw / LOGO_H_RATIO); doc.addImage(LOGO_H_DARK_B64 || LOGO_H_DARK, 'PNG', (pageW - lw) / 2, y, lw, lh); y += lh + 5; } catch (e) { y += 10; }
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(40, 40, 40);
+        doc.text('Desglose para facturación — Grupo', pageW / 2, y, { align: 'center' }); y += 7;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90, 90, 90);
+        doc.text('Titular: ' + titular, marginX, y); y += 5;
+        if (fiscal && (fiscal.rfc || fiscal.razonSocial)) {
+          doc.text('RFC: ' + (fiscal.rfc || '—') + '   Razón social: ' + (fiscal.razonSocial || '—'), marginX, y); y += 5;
+        }
+        doc.text('Estancia: ' + formatDate(rs[0].fechaEntrada) + ' al ' + formatDate(rs[0].fechaSalida) + '   ·   ' + rs.length + ' habitación(es)', marginX, y); y += 5;
+        doc.setFontSize(8); doc.setTextColor(120, 120, 120);
+        var intro = doc.splitTextToSize('Una factura por cada habitación-noche. Los montos ya están ajustados para que la suma coincida EXACTAMENTE con el total del grupo. ISH 5% y luego IVA 16% sobre (subtotal + ISH).', pageW - 2 * marginX);
+        doc.text(intro, marginX, y); y += intro.length * 3.6 + 3;
+        // encabezados de tabla
+        _tableHead();
+      }
+      // Columnas: # | Fecha | Hab | Subtotal | ISH | IVA | Total
+      var cols = [marginX, marginX + 10, marginX + 34, marginX + 50, marginX + 90, marginX + 125, marginX + 160];
+      var rightEnd = pageW - marginX;
+      function _tableHead() {
+        doc.setFillColor(107, 138, 74); doc.rect(marginX, y, pageW - 2 * marginX, 7, 'F');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(255, 255, 255);
+        doc.text('#', cols[0] + 1, y + 5);
+        doc.text('Noche', cols[1] + 1, y + 5);
+        doc.text('Hab.', cols[2] + 1, y + 5);
+        doc.text('Subtotal', cols[4] - 2, y + 5, { align: 'right' });
+        doc.text('ISH 5%', cols[5] - 2, y + 5, { align: 'right' });
+        doc.text('IVA 16%', cols[6] - 2, y + 5, { align: 'right' });
+        doc.text('Total', rightEnd - 1, y + 5, { align: 'right' });
+        y += 7;
+      }
+      header();
+      var n = 0, rowShade = false;
+      rs.forEach(function (r) {
+        var lines = _facturaLineasHab(r);
+        lines.forEach(function (ln) {
+          if (y > 275) { doc.addPage(); y = 14; _tableHead(); }
+          n++;
+          if (rowShade) { doc.setFillColor(248, 249, 246); doc.rect(marginX, y, pageW - 2 * marginX, 6.4, 'F'); }
+          rowShade = !rowShade;
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(55, 55, 55);
+          doc.text(String(n), cols[0] + 1, y + 4.5);
+          doc.text(formatDate(ln.fecha), cols[1] + 1, y + 4.5);
+          doc.text('Hab. ' + ln.hab, cols[2] + 1, y + 4.5);
+          doc.text('$' + _fmt(ln.sub), cols[4] - 2, y + 4.5, { align: 'right' });
+          doc.text('$' + _fmt(ln.ish), cols[5] - 2, y + 4.5, { align: 'right' });
+          doc.text('$' + _fmt(ln.iva), cols[6] - 2, y + 4.5, { align: 'right' });
+          doc.setFont('helvetica', 'bold');
+          doc.text('$' + _fmt(ln.total), rightEnd - 1, y + 4.5, { align: 'right' });
+          y += 6.4;
+          sumS = Math.round((sumS + ln.sub) * 100) / 100;
+          sumI = Math.round((sumI + ln.ish) * 100) / 100;
+          sumV = Math.round((sumV + ln.iva) * 100) / 100;
+          sumT = Math.round((sumT + ln.total) * 100) / 100;
+        });
+        totalGrupo = Math.round((totalGrupo + (parseFloat(r.tarifaTotal) || 0)) * 100) / 100;
+      });
+      // Totales
+      if (y > 262) { doc.addPage(); y = 14; }
+      y += 2;
+      doc.setDrawColor(107, 138, 74); doc.setLineWidth(0.4); doc.line(marginX, y, rightEnd, y); y += 5;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(40, 40, 40);
+      doc.text('TOTALES (' + n + ' facturas)', cols[1] + 1, y);
+      doc.text('$' + _fmt(sumS), cols[4] - 2, y, { align: 'right' });
+      doc.text('$' + _fmt(sumI), cols[5] - 2, y, { align: 'right' });
+      doc.text('$' + _fmt(sumV), cols[6] - 2, y, { align: 'right' });
+      doc.text('$' + _fmt(sumT), rightEnd - 1, y, { align: 'right' });
+      y += 8;
+      // Caja de verificación: suma vs total del grupo vs pagado
+      var cuadra = Math.abs(sumT - totalGrupo) < 0.005;
+      var boxH = pagado > 0 ? 24 : 18;
+      doc.setFillColor(cuadra ? 240 : 253, cuadra ? 245 : 240, cuadra ? 233 : 240);
+      doc.setDrawColor(cuadra ? 107 : 200, cuadra ? 138 : 60, cuadra ? 74 : 60); doc.setLineWidth(0.5);
+      doc.roundedRect(marginX, y, pageW - 2 * marginX, boxH, 2, 2, 'FD');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(40, 40, 40);
+      doc.text('Total a facturar: $' + _fmt(sumT) + ' MXN', marginX + 4, y + 7);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(90, 90, 90);
+      doc.text((cuadra ? 'OK - ' : 'REVISAR - ') + 'Coincide con el total del grupo: $' + _fmt(totalGrupo), marginX + 4, y + 13);
+      if (pagado > 0) {
+        var okPag = Math.abs(sumT - pagado) < 0.005;
+        doc.text((okPag ? 'OK - ' : 'REVISAR - ') + 'Pagado por el grupo (cobros registrados): $' + _fmt(pagado), marginX + 4, y + 19);
+      }
+      y += boxH + 6;
+      doc.setFontSize(7); doc.setTextColor(150, 150, 150);
+      doc.text((hi.nombre || 'Casa Regina') + '  ·  Generado: ' + now(), marginX, y);
+
+      var fileName = 'Facturacion_Grupo_' + String(titular).replace(/\s+/g, '_') + '.pdf';
+      doc.save(fileName);
+      toast('📄 Desglose de facturación descargado');
     }
 
     // ============ RESERVATION CONFIRMATION RECEIPT ============
@@ -24912,6 +25057,7 @@
       acts += '<button class="form-button secondary" onclick="generateGroupReceiptPDF(\'' + groupId + '\',\'download\')" style="flex:1;">📄 Recibo PDF</button>';
       acts += '<button class="form-button secondary" onclick="generateGroupReceiptPDF(\'' + groupId + '\',\'share\')" style="flex:1;background:rgba(37,211,102,0.12);color:#25D366;border-color:#25D366;">📱 Recibo WA</button>';
       acts += '</div>';
+      acts += '<button class="form-button secondary" onclick="generateGroupFacturacionPDF(\'' + groupId + '\')" style="width:100%;border-color:#2e7d32;color:#2e7d32;">🧾 Desglose para facturación (por noche)</button>';
       acts += '<button class="form-button secondary" onclick="closeModal();shareGroupRegLink(\'' + groupId + '\')" style="width:100%;">🔗 Link de registro (encargado)</button>';
       acts += '<button class="form-button secondary" onclick="openGroupBroadcast(\'' + groupId + '\')" style="width:100%;">📣 Mensaje al grupo</button>';
       acts += '<button class="form-button secondary" onclick="editarDesayunosGrupo(\'' + groupId + '\')" style="width:100%;border-color:#2e7d32;color:#2e7d32;">🍳 Desayunos por habitación (ajustar)</button>';
