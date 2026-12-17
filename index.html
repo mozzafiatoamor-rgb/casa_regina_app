@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-16a';
+    var APP_BUILD = '2026-12-17a';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -4404,11 +4404,11 @@
         }
         h += '<button onclick="_grpEditRoom(' + ri + ')" style="margin-top:8px;background:none;border:1px solid var(--surface2);color:var(--text2);border-radius:8px;padding:7px 12px;font-size:12px;cursor:pointer;">✏️ Corregir nombres</button>';
       } else {
-        var slots = Math.max(r.personas, (r._guests || []).length);
+        var slots = _grpSlots(r);
         var tipos = ['INE', 'Pasaporte', 'Licencia', 'Otro'];
         for (var i = 0; i < slots; i++) {
           var g = (r._guests || [])[i] || null;
-          var valNombre = g ? g.nombre : (i === 0 ? r.huesped : '');
+          var valNombre = g ? g.nombre : '';
           var valTipo = g ? g.tipo : 'INE';
           var valNum = g ? g.num : '';
           h += '<div style="margin-bottom:10px;padding:9px;background:var(--surface2);border-radius:8px;">';
@@ -4422,10 +4422,33 @@
           h += '</div>';
           h += '</div>';
         }
-        h += '<button onclick="grpSaveRoom(' + ri + ')" id="grpBtn_' + ri + '" class="login-button" style="margin-top:4px;">💾 Guardar habitación ' + r.habitacionNum + '</button>';
+        h += '<button onclick="grpAddPerson(' + ri + ')" type="button" style="width:100%;margin-bottom:8px;background:var(--surface2);border:1px dashed var(--accent);color:var(--accent);border-radius:8px;padding:9px;font-size:12px;font-weight:600;cursor:pointer;">＋ Agregar otra persona</button>';
+        h += '<button onclick="grpSaveRoom(' + ri + ')" id="grpBtn_' + ri + '" class="login-button" style="margin-top:0;">💾 Guardar habitación ' + r.habitacionNum + '</button>';
       }
       h += '</div>';
       return h;
+    }
+    // Cuántos renglones de persona mostrar en una habitación del pre-registro (capacidad, ya guardados, o agregados a mano).
+    function _grpSlots(r) {
+      var base = Math.max(r.personas || 1, (r._guests || []).length, 1);
+      return Math.max(base, r._slotCount || 0);
+    }
+    // Agrega un renglón más de persona en una habitación del pre-registro (sin perder lo ya escrito ni los IDs de registro).
+    function grpAddPerson(ri) {
+      var r = _grpData.rooms[ri];
+      if (!r) return;
+      var slots = _grpSlots(r);
+      var merged = [];
+      for (var i = 0; i < slots; i++) {
+        var nEl = document.getElementById('grp_' + ri + '_' + i + '_nombre');
+        var tEl = document.getElementById('grp_' + ri + '_' + i + '_tipo');
+        var uEl = document.getElementById('grp_' + ri + '_' + i + '_num');
+        var prev = (r._guests || [])[i] || {};
+        merged.push({ regId: prev.regId, nombre: nEl ? nEl.value : (prev.nombre || ''), tipo: tEl ? tEl.value : (prev.tipo || 'INE'), num: uEl ? uEl.value : (prev.num || '') });
+      }
+      r._guests = merged;
+      r._slotCount = slots + 1;
+      renderGrupoForm();
     }
 
     function _grpEditRoom(ri) { if (_grpData && _grpData.rooms[ri]) { _grpData.rooms[ri]._saved = false; renderGrupoForm(); } }
@@ -4434,7 +4457,7 @@
       var r = _grpData.rooms[ri];
       var btn = document.getElementById('grpBtn_' + ri);
       var today = normDate(new Date()), ts = now();
-      var slots = Math.max(r.personas, (r._guests || []).length);
+      var slots = _grpSlots(r);
       var ops = [], newGuests = [], seq = 0;
       for (var i = 0; i < slots; i++) {
         var nEl = document.getElementById('grp_' + ri + '_' + i + '_nombre');
@@ -4511,6 +4534,12 @@
         var full = row.slice(0, 15);
         while (full.length < 15) full.push('');
         full[12] = newNotas;
+        // Actualiza el huésped de la reserva con el titular REAL registrado (persona 1 del cuarto),
+        // para que deje de aparecer el nombre del encargado.
+        var _rmFin = _grpData.rooms.find(function (rm) { return String(rm.id) === String(row[0]); });
+        if (_rmFin && _rmFin._guests && _rmFin._guests.length && String(_rmFin._guests[0].nombre || '').trim()) {
+          full[2] = String(_rmFin._guests[0].nombre).trim();
+        }
         ops.push({ type: 'updateById', sheet: '📋 Reservas', id: String(row[0]), values: full });
       });
       var totalP = _grpData.rooms.reduce(function(s, r) { return s + (r._guests ? r._guests.length : 0); }, 0);
@@ -24163,6 +24192,15 @@
     function _resGuests(resId) {
       return (S.registros || []).filter(function (g) { return String(g.resId) === String(resId); });
     }
+    // Nombre del TITULAR REAL de una habitación según el pre-registro (persona 1 que capturó el encargado/huésped).
+    // Prefiere filas de pre-registro ('[GRUPO] Pre-registro' u otras con datos reales); vacío si aún no hay.
+    function _grpTitularRegistrado(res) {
+      var gs = _resGuests(res.id).filter(function (g) { return String(g.nombre || '').trim(); });
+      if (!gs.length) return '';
+      var pre = gs.filter(function (g) { return /pre-?registro/i.test(String(g.observaciones || '')) || _isRealPreReg(g); });
+      var pick = pre.length ? pre[0] : null;
+      return pick ? String(pick.nombre).trim() : '';
+    }
     // Una fila de registro cuenta como pre-registro REAL solo si trae datos que el huésped
     // captura en el formulario (ID, nacionalidad, procedencia o motivo). La fila del titular
     // que se crea sola al hacer la reserva tiene esos campos vacíos y NO cuenta.
@@ -25005,6 +25043,7 @@
         } else {
           h += '<div style="font-size:11px;color:var(--text2);margin-top:5px;">Sin huéspedes pre-registrados aún.</div>';
         }
+        h += '<button onclick="grpAddGuest(\'' + r.id + '\',\'' + groupId + '\')" type="button" style="margin-top:6px;background:var(--surface2);border:1px dashed var(--accent);color:var(--accent);border-radius:7px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">＋ Agregar huésped</button>';
         // Selección para check-in masivo (solo las que aún no están hospedadas)
         if (r.estado === 'Reservada' || r.estado === 'Confirmada') {
           h += '<label style="display:flex;align-items:center;gap:8px;margin-top:7px;cursor:pointer;font-size:12px;color:var(--text);"><input type="checkbox" class="_grpCoSel" value="' + r.id + '" style="width:18px;height:18px;accent-color:var(--blue);flex:0 0 auto;"> Seleccionar para check-in</label>';
@@ -25090,8 +25129,55 @@
     }
 
     async function grpRefreshNames(groupId) {
-      await busy(async function () { await _refreshRegistros(); }, 'Actualizando nombres del grupo...');
+      var changed = 0;
+      await busy(async function () {
+        await _refreshRegistros();
+        // Aplica a cada reserva del grupo el nombre real del titular pre-registrado (persona 1 del cuarto).
+        var rs = _groupReservas(groupId);
+        var ops = [], apply = [];
+        rs.forEach(function (r) {
+          if (r.estado === 'Check-out' || r.estado === 'Cancelada') return;
+          var real = _grpTitularRegistrado(r);
+          if (real && real !== String(r.huesped || '').trim()) {
+            var merged = Object.assign({}, r, { huesped: real });
+            ops.push({ type: 'updateById', sheet: '📋 Reservas', id: r.id, values: _reservaRow(merged) });
+            apply.push({ id: r.id, huesped: real });
+          }
+        });
+        if (ops.length) {
+          var n = now();
+          ops.push({ type: 'append', sheet: '📜 Bitácora', values: [normDate(new Date()), n.split(' ')[1], (S.user && S.user.usuario) || '', 'Nombres reales del grupo', _groupTitular(groupId) + ' · ' + apply.length + ' cuarto(s) con nombre pre-registrado', 'info'] });
+          await sheets.multi(ops);
+          apply.forEach(function (a) { var i = S.reservas.findIndex(function (x) { return x.id === a.id; }); if (i !== -1) S.reservas[i].huesped = a.huesped; });
+          changed = apply.length;
+        }
+      }, 'Actualizando nombres del grupo...');
+      if (changed) toast('✅ ' + changed + ' habitación(es) actualizada(s) con los nombres reales');
       openGroupSummary(groupId);
+    }
+
+    // Admin: agrega un huésped más a una habitación del grupo (queda en la lista de registrados).
+    async function grpAddGuest(resId, groupId) {
+      var res = S.reservas.find(function (r) { return r.id === resId; });
+      if (!res) { toast('Reserva no encontrada', true); return; }
+      var nombre = prompt('Nombre del huésped a agregar en la Hab. ' + res.habitacionNum + ':', '');
+      if (nombre == null) return;
+      nombre = nombre.trim();
+      if (!nombre) { toast('Escribe un nombre', true); return; }
+      var ident = prompt('N° de identificación (opcional):', '');
+      ident = (ident == null) ? '' : ident.trim();
+      var n = now(), fecha = normDate(new Date());
+      var regId = 'REG-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      var row = [regId, resId, nombre, res.habitacionNum, fecha, ident ? 'INE' : '', ident, '', '', '', '[GRUPO] agregado manual', n, ''];
+      await busy(async function () {
+        await sheets.append('📝 Registro', row);
+        await sheets.append('📜 Bitácora', [fecha, n.split(' ')[1], (S.user && S.user.usuario) || '', 'Huésped agregado (grupo)', nombre + ' en Hab. ' + res.habitacionNum + ' (' + groupId + ')', 'info']);
+        S.registros = S.registros || [];
+        S.registros.push({ regId: regId, resId: resId, nombre: nombre, habitacionNum: res.habitacionNum, fecha: fecha, tipoId: ident ? 'INE' : '', numId: ident, nacionalidad: '', procedencia: '', motivo: '', observaciones: '[GRUPO] agregado manual', ts: n, telefono: '' });
+        toast('✅ Huésped agregado');
+        render();
+        setTimeout(function () { openGroupSummary(groupId); }, 150);
+      }, 'Agregando huésped…');
     }
 
     // Check-in masivo de las habitaciones seleccionadas del grupo, usando los datos ya pre-registrados.
