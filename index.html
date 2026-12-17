@@ -3590,7 +3590,7 @@
 
     // ============ CONFIG SYNC (Sheet ↔ localStorage) ============
     // Config keys stored in ⚙️ Config tab: [key, JSON_value]
-    var APP_BUILD = '2026-12-17a';
+    var APP_BUILD = '2026-12-17b';
 
     // ===== Selectores de fecha entrada→salida: la salida siempre mínimo el día siguiente =====
     function _nextDayStr(ymd) {
@@ -13439,9 +13439,10 @@
           });
         }
         k.space(4);
+        k.row('Total de la estancia', '$'+_fmt(res.tarifaTotal), k.INK, true);
         k.row('Total pagado', '$'+_fmt(totalPaid), [40,160,90], true);
-        if (balance > 0.01) k.row('Saldo pendiente', '$'+_fmt(balance), [210,70,70], true);
         k.totalBox(balance<=0.01?'Pagado completo':'Total pagado', '$'+_fmt(totalPaid), balance<=0.01?[40,160,90]:[107,138,74]);
+        if (balance > 0.01) k.totalBox('Saldo pendiente', '$'+_fmt(balance), [210,70,70]);
         k.footer(hi.nombre);
         return k.y;
       }
@@ -13715,7 +13716,8 @@
         y+=6;
 
         // Caja destacada
-        var boxH=30;
+        var _grpPend = gt.balance > 0.01;
+        var boxH = _grpPend ? 44 : 30;
         fill(x-4,y-2,pageW-2*x+8,boxH,240,245,235);
         if(render){ doc.setDrawColor(139,170,106); doc.setLineWidth(0.5); doc.setLineDashPattern([],0); doc.roundedRect(x-4,y-2,pageW-2*x+8,boxH,3,3,'S'); }
         y+=6; doc.setFontSize(6); doc.setFont('helvetica','normal'); setC(102,102,102);
@@ -13725,6 +13727,11 @@
         if(gt.balance<=0.01){ setC(34,197,94); } else { setC(17,17,17); }
         var bigT='$'+_fmt(gt.paid);
         if(render) doc.text(bigT,(pageW-doc.getTextWidth(bigT))/2,y);
+        if(_grpPend){
+          y+=12; doc.setFontSize(9); doc.setFont('helvetica','bold'); setC(239,68,68);
+          var sp='SALDO PENDIENTE: $'+_fmt(gt.balance);
+          if(render) doc.text(sp,(pageW-doc.getTextWidth(sp))/2,y);
+        }
         y+=14;
         dash();
         center(hi.nombre,6,153,153,153);
